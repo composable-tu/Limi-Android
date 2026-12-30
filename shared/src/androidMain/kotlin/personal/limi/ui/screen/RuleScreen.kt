@@ -31,8 +31,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.darkokoa.pangu.Pangu
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -107,7 +107,7 @@ fun RuleScreen(
         summary = bilibiliRuleDesc,
         checked = bilibiliRuleEnabled,
         onCheckedChange = { bool -> viewModel.setBilibiliRuleEnabled(bool) },
-      )
+      ),
     )
   val isSyncing by viewModel.isSyncingCloudRules.collectAsState()
   val cloudRulesSyncFailed by viewModel.cloudRulesSyncFailed.collectAsState()
@@ -216,7 +216,7 @@ fun RuleScreen(
               shapes = IconButtonDefaults.shapes(),
               enabled = !isSyncing,
             ) {
-              if (!isSyncing) OutlinedSymbol(icon = MaterialSymbols.SYNC)
+              if (!isSyncing) MaterialSymbol.Outlined(icon = MaterialSymbols.SYNC)
               else ContainedLoadingIndicator()
             }
           }
@@ -280,7 +280,7 @@ fun RuleScreen(
         Text(
           text =
             message?.takeIf { it.isNotBlank() }
-              ?: stringResource(Res.string.sync_rules_failed_message)
+              ?: stringResource(Res.string.sync_rules_failed_message),
         )
       },
       confirmButton = {

@@ -19,8 +19,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
+import dev.vicart.compose.material.symbols.SymbolIcon
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.home
 import limi.shared.generated.resources.rule
@@ -31,7 +32,7 @@ import personal.limi.ui.screen.HomeScreen
 import personal.limi.ui.screen.RuleScreen
 import personal.limi.ui.screen.SettingScreen
 
-enum class MainScreen(val titleResId: StringResource, val icon: String) {
+enum class MainScreen(val titleResId: StringResource, val icon: SymbolIcon) {
   Home(
     titleResId = Res.string.home,
     icon = MaterialSymbols.HOME,
@@ -56,7 +57,7 @@ fun LimiApp(
   Scaffold(
     bottomBar = {
       AppNavBar(currentScreen, navController)
-    }
+    },
   ) { innerPadding ->
     NavHost(
       navController = navController,
@@ -107,7 +108,7 @@ fun AppNavBar(currentScreen: MainScreen, navController: NavHostController) {
   NavigationBar {
     MainScreen.entries.forEach { screen ->
       NavigationBarItem(
-        icon = { OutlinedSymbol(icon = screen.icon, weight = FontWeight.Normal) },
+        icon = { MaterialSymbol.Outlined(icon = screen.icon, weight = FontWeight.Normal) },
         label = { Text(stringResource(screen.titleResId)) },
         selected = currentScreen == screen,
         onClick = {
