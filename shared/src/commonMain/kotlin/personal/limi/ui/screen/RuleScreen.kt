@@ -56,6 +56,7 @@ import limi.shared.generated.resources.utm_rule_desc
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import personal.limi.ir.model.IrSource
+import personal.limi.platform.LocalPlatformActions
 import personal.limi.platform.PlatformDateTimeFormatter
 import personal.limi.ui.MainViewModel
 import personal.limi.ui.components.preference.preferenceLazyGroup
@@ -66,11 +67,11 @@ import personal.limi.ui.components.preference.switch
 fun RuleScreen(
   viewModel: MainViewModel = viewModel { MainViewModel() },
   titleResId: StringResource = Res.string.rule,
-  onOpenRuleGroups: (String) -> Unit = {},
 ) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
   val layoutDirection = LocalLayoutDirection.current
+  val platformActions = LocalPlatformActions.current
 
   val utmRuleTitle = stringResource(Res.string.utm_rule)
   val utmRuleDesc = stringResource(Res.string.utm_rule_desc)
@@ -195,7 +196,7 @@ fun RuleScreen(
         onCheckedChange = { bool -> viewModel.setClearUrlsRuleEnabled(bool) },
         onClick =
           if (clearUrlsGroups.isNotEmpty()) {
-            { onOpenRuleGroups(IrSource.CLEAR_URLS.id) }
+            { platformActions.openRuleGroups(IrSource.CLEAR_URLS.id) }
           } else {
             null
           },
@@ -223,7 +224,7 @@ fun RuleScreen(
         onCheckedChange = { bool -> viewModel.setUntrackerRuleEnabled(bool) },
         onClick =
           if (untrackerGroups.isNotEmpty()) {
-            { onOpenRuleGroups(IrSource.UNTRACKER.id) }
+            { platformActions.openRuleGroups(IrSource.UNTRACKER.id) }
           } else {
             null
           },

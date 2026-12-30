@@ -16,7 +16,6 @@ import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.ir.LimiIrEngine
 import personal.limi.ir.adapters.UntrackerRuleKeys
 import personal.limi.ir.model.IrRuleGroupInfo
-import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.CloudRuleRepository
@@ -148,40 +147,6 @@ class MainViewModel : ViewModel() {
 
   fun setUntrackerRuleEnabled(bool: Boolean) =
     DataStorePreferences.putBooleanSync(RuleIds.UNTRACKER, bool)
-
-  fun setRuleGroupEnabled(group: IrRuleGroupInfo, enabled: Boolean) {
-    if (!group.supported) return
-    val updated =
-      ruleOverrides.value.withGroupEnabled(
-        sourceId = group.sourceId,
-        groupKey = group.groupKey,
-        defaultEnabled = group.defaultEnabled,
-        enabled = enabled,
-      )
-    persistRuleOverrides(updated)
-  }
-
-  fun setAllRuleGroupsEnabled(sourceId: String, enabled: Boolean) {
-    val groups =
-      when (sourceId) {
-        IrSource.CLEAR_URLS.id -> clearUrlsGroups.value
-        IrSource.UNTRACKER.id -> untrackerGroups.value
-        else -> emptyList()
-      }
-    if (groups.isEmpty()) return
-    persistRuleOverrides(ruleOverrides.value.setAllGroupsForSource(groups, enabled))
-  }
-
-  fun resetRuleGroups(sourceId: String) {
-    persistRuleOverrides(ruleOverrides.value.resetSource(sourceId))
-  }
-
-  private fun persistRuleOverrides(overrides: RuleOverrides) {
-    DataStorePreferences.putStringSync(
-      RuleIds.RULE_OVERRIDES,
-      LimiIrEngine.encodeRuleOverrides(overrides),
-    )
-  }
 
   fun syncCloudRules() {
     if (_isSyncingCloudRules.value) return

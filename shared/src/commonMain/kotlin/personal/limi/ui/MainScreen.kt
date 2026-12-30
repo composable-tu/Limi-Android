@@ -15,12 +15,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
 import dev.vicart.compose.material.symbols.SymbolIcon
@@ -30,14 +28,9 @@ import limi.shared.generated.resources.rule
 import limi.shared.generated.resources.setting
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import personal.limi.ir.model.IrSource
 import personal.limi.ui.screen.HomeScreen
-import personal.limi.ui.screen.RuleGroupScreen
 import personal.limi.ui.screen.RuleScreen
 import personal.limi.ui.screen.SettingScreen
-
-private const val MAIN_TABS_ROUTE = "main_tabs"
-private const val RULE_GROUPS_ROUTE = "rule_groups/{sourceId}"
 
 enum class MainScreen(val titleResId: StringResource, val icon: SymbolIcon) {
   Home(
@@ -62,93 +55,15 @@ internal fun LimiAppContent(
   viewModel: MainViewModel,
   navController: NavHostController,
 ) {
-  val tabNavController = rememberNavController()
-  NavHost(
-    navController = navController,
-    startDestination = MAIN_TABS_ROUTE,
-    modifier = Modifier.fillMaxSize(),
-  ) {
-    composable(
-      route = MAIN_TABS_ROUTE,
-      enterTransition = {
-        slideIntoContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.End,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-      exitTransition = {
-        slideOutOfContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.Start,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-      popEnterTransition = {
-        slideIntoContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.End,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-    ) {
-      MainTabsShell(
-        viewModel = viewModel,
-        tabNavController = tabNavController,
-        onOpenRuleGroups = { sourceId -> navController.navigate("rule_groups/$sourceId") },
-      )
-    }
-
-    composable(
-      route = RULE_GROUPS_ROUTE,
-      arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
-      enterTransition = {
-        slideIntoContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.Start,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-      exitTransition = {
-        slideOutOfContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.End,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-      popEnterTransition = {
-        slideIntoContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.End,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-      popExitTransition = {
-        slideOutOfContainer(
-          towards = AnimatedContentTransitionScope.SlideDirection.End,
-          animationSpec = tween(durationMillis = 280),
-        )
-      },
-    ) { entry ->
-      val sourceId = entry.arguments?.getString("sourceId") ?: IrSource.CLEAR_URLS.id
-      RuleGroupScreen(
-        sourceId = sourceId,
-        viewModel = viewModel,
-        onBack = { navController.popBackStack() },
-      )
-    }
-  }
-}
-
-@Composable
-private fun MainTabsShell(
-  viewModel: MainViewModel,
-  tabNavController: NavHostController,
-  onOpenRuleGroups: (String) -> Unit,
-) {
-  val backStackEntry by tabNavController.currentBackStackEntryAsState()
+  val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: MainScreen.Home.name
-  val currentScreen = MainScreen.entries.firstOrNull { it.name == currentRoute } ?: MainScreen.Home
+  val currentScreen = MainScreen.valueOf(currentRoute)
 
   Scaffold(
-    bottomBar = { AppNavBar(currentScreen, tabNavController) },
+    bottomBar = { AppNavBar(currentScreen, navController) },
   ) { innerPadding ->
     NavHost(
-      navController = tabNavController,
+      navController = navController,
       startDestination = MainScreen.Home.name,
       modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
     ) {
@@ -182,12 +97,7 @@ private fun MainTabsShell(
         ) {
           when (screen) {
             MainScreen.Home -> HomeScreen(viewModel)
-            MainScreen.Rule ->
-              RuleScreen(
-                viewModel = viewModel,
-                titleResId = MainScreen.Rule.titleResId,
-                onOpenRuleGroups = onOpenRuleGroups,
-              )
+            MainScreen.Rule -> RuleScreen(viewModel, MainScreen.Rule.titleResId)
             MainScreen.Setting -> SettingScreen(viewModel, MainScreen.Setting.titleResId)
           }
         }

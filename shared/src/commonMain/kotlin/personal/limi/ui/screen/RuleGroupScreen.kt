@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.back
@@ -82,7 +83,7 @@ import org.jetbrains.compose.resources.stringResource
 import personal.limi.ir.model.IrRuleGroupInfo
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
-import personal.limi.ui.MainViewModel
+import personal.limi.ui.RuleGroupViewModel
 import personal.limi.ui.components.preference.preferenceLazyGroup
 import personal.limi.ui.components.preference.switch
 
@@ -90,8 +91,8 @@ import personal.limi.ui.components.preference.switch
 @Composable
 fun RuleGroupScreen(
   sourceId: String,
-  viewModel: MainViewModel,
   onBack: () -> Unit,
+  viewModel: RuleGroupViewModel = viewModel(key = sourceId) { RuleGroupViewModel(sourceId) },
 ) {
   val listState = rememberLazyListState()
   val searchResultsListState = rememberLazyListState()
@@ -111,12 +112,7 @@ fun RuleGroupScreen(
     }
   }
 
-  val groups by
-    when (sourceId) {
-      IrSource.CLEAR_URLS.id -> viewModel.clearUrlsGroups.collectAsState()
-      IrSource.UNTRACKER.id -> viewModel.untrackerGroups.collectAsState()
-      else -> viewModel.clearUrlsGroups.collectAsState()
-    }
+  val groups by viewModel.groups.collectAsState()
   val overrides by viewModel.ruleOverrides.collectAsState()
 
   val sourceTitle =
@@ -299,21 +295,21 @@ fun RuleGroupScreen(
                     text = { Text(stringResource(Res.string.rule_groups_enable_all)) },
                     onClick = {
                       showOverflowMenu = false
-                      viewModel.setAllRuleGroupsEnabled(sourceId, enabled = true)
+                      viewModel.setAllRuleGroupsEnabled(enabled = true)
                     },
                   )
                   DropdownMenuItem(
                     text = { Text(stringResource(Res.string.rule_groups_disable_all)) },
                     onClick = {
                       showOverflowMenu = false
-                      viewModel.setAllRuleGroupsEnabled(sourceId, enabled = false)
+                      viewModel.setAllRuleGroupsEnabled(enabled = false)
                     },
                   )
                   DropdownMenuItem(
                     text = { Text(stringResource(Res.string.rule_groups_reset_default)) },
                     onClick = {
                       showOverflowMenu = false
-                      viewModel.resetRuleGroups(sourceId)
+                      viewModel.resetRuleGroups()
                     },
                   )
                 }
