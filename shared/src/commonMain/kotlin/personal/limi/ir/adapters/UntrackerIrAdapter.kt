@@ -44,8 +44,37 @@ object UntrackerIrAdapter {
 
   private const val REDIRECT_BASE_PRIORITY = 150_000
   private val ALLOWED_HTTP_SCHEMES = setOf("http", "https")
-  private val LITERAL_KEY_REGEX = Regex("^[a-zA-Z0-9_-]+$")
-  private val LITERAL_ALTERNATION_REGEX = Regex("^[a-zA-Z0-9_-]+(?:\\|[a-zA-Z0-9_-]+)*$")
+
+  internal const val LITERAL_KEY_PATTERN = "^[a-zA-Z0-9_-]+$"
+  internal const val LITERAL_ALTERNATION_PATTERN = "^[a-zA-Z0-9_-]+(?:\\|[a-zA-Z0-9_-]+)*$"
+  internal const val UNSUPPORTED_JS_CONSTRUCT_PATTERN = """\bfunction\b|\bBigInt\b"""
+  internal const val WHILE_TRUE_LOOP_PATTERN = """^while\s*\(\s*true\s*\)\s*\{"""
+  internal const val PATH_REPLACE_BLOCK_PATTERN =
+    """const\s+path\s*=\s*\$\.getEncodedPath\(url\)\s*;\s*const\s+newPath\s*=\s*path\.replace\((/.*?/[a-z]*)\s*,\s*('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\)\s*;\s*if\s*\(\s*path\s*!==\s*newPath\s*\)\s*\{\s*url\s*=\s*\$\.setEncodedPath\(url\s*,\s*newPath\)\s*;\s*\}"""
+  internal const val INLINE_PATH_REPLACE_PATTERN =
+    """^\$\.getEncodedPath\(url\)\.replace\((/.*?/[a-z]*)\s*,\s*('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\)$"""
+  internal const val PATH_PREFIX_CONCAT_PATTERN =
+    """^('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\s*\+\s*\$\.getEncodedPath\(url\)$"""
+
+  private val LITERAL_KEY_REGEX = Regex(LITERAL_KEY_PATTERN)
+  private val LITERAL_ALTERNATION_REGEX = Regex(LITERAL_ALTERNATION_PATTERN)
+  private val UNSUPPORTED_JS_CONSTRUCT_REGEX = Regex(UNSUPPORTED_JS_CONSTRUCT_PATTERN)
+  private val WHILE_TRUE_LOOP_REGEX = Regex(WHILE_TRUE_LOOP_PATTERN)
+  private val PATH_REPLACE_BLOCK_REGEX =
+    Regex(PATH_REPLACE_BLOCK_PATTERN, RegexOption.DOT_MATCHES_ALL)
+  private val INLINE_PATH_REPLACE_REGEX = Regex(INLINE_PATH_REPLACE_PATTERN)
+  private val PATH_PREFIX_CONCAT_REGEX = Regex(PATH_PREFIX_CONCAT_PATTERN)
+
+  internal val STATIC_REGEX_PATTERNS: List<Pair<String, String>> =
+    listOf(
+      "UntrackerIrAdapter.LITERAL_KEY_PATTERN" to LITERAL_KEY_PATTERN,
+      "UntrackerIrAdapter.LITERAL_ALTERNATION_PATTERN" to LITERAL_ALTERNATION_PATTERN,
+      "UntrackerIrAdapter.UNSUPPORTED_JS_CONSTRUCT_PATTERN" to UNSUPPORTED_JS_CONSTRUCT_PATTERN,
+      "UntrackerIrAdapter.WHILE_TRUE_LOOP_PATTERN" to WHILE_TRUE_LOOP_PATTERN,
+      "UntrackerIrAdapter.PATH_REPLACE_BLOCK_PATTERN" to PATH_REPLACE_BLOCK_PATTERN,
+      "UntrackerIrAdapter.INLINE_PATH_REPLACE_PATTERN" to INLINE_PATH_REPLACE_PATTERN,
+      "UntrackerIrAdapter.PATH_PREFIX_CONCAT_PATTERN" to PATH_PREFIX_CONCAT_PATTERN,
+    )
 
   fun compile(kotlinSource: String, upstreamVersion: String = ""): IrModule {
     val parsedRules = parseBuiltinRuleList(kotlinSource)
@@ -306,7 +335,7 @@ object UntrackerIrAdapter {
     if (stripped.isEmpty()) return null
 
     // Reject scripts containing custom function declarations or BigInt computation
-    if (Regex("""\bfunction\b|\bBigInt\b""").containsMatchIn(stripped)) return null
+    if (UNSUPPORTED_JS_CONSTRUCT_REGEX.containsMatchIn(stripped)) return null
 
     // Unwrap optional `while (true) { ... break; } return url;` loop (Common short links)
     val body = unwrapWhileTrueLoop(stripped) ?: stripped
@@ -371,7 +400,7 @@ object UntrackerIrAdapter {
   }
 
   private fun unwrapWhileTrueLoop(script: String): String? {
-    val match = Regex("""^while\s*\(\s*true\s*\)\s*\{""").find(script) ?: return null
+    val match = WHILE_TRUE_LOOP_REGEX.find(script) ?: return null
     val openBrace = script.indexOf('{', match.range.first)
     val closeBrace = findMatchingDelimiter(script, openBrace, '{', '}')
     if (closeBrace < 0) return null
@@ -512,12 +541,7 @@ object UntrackerIrAdapter {
     // const path = $.getEncodedPath(url);
     // const newPath = path.replace(/.../i, '...');
     // if (path !== newPath) { url = $.setEncodedPath(url, newPath); }
-    val pathReplaceBlockRegex =
-      Regex(
-        """const\s+path\s*=\s*\$\.getEncodedPath\(url\)\s*;\s*const\s+newPath\s*=\s*path\.replace\((/.*?/[a-z]*)\s*,\s*('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\)\s*;\s*if\s*\(\s*path\s*!==\s*newPath\s*\)\s*\{\s*url\s*=\s*\$\.setEncodedPath\(url\s*,\s*newPath\)\s*;\s*}""",
-        RegexOption.DOT_MATCHES_ALL,
-      )
-    val pathBlockMatch = pathReplaceBlockRegex.find(remaining)
+    val pathBlockMatch = PATH_REPLACE_BLOCK_REGEX.find(remaining)
     if (pathBlockMatch != null) {
       val jsRegex = parseJsRegexLiteral(pathBlockMatch.groupValues[1]) ?: return null
       val repl = parseJsStringLiteral(pathBlockMatch.groupValues[2]) ?: return null
@@ -574,10 +598,11 @@ object UntrackerIrAdapter {
       return null
     }
 
-    // 3. $.retainQueryParameters(url, 'pattern')
+    // 3. $.retainQueryParameters(url, 'pattern'[, null])
     if (expr.startsWith("$.retainQueryParameters(") && expr.endsWith(")")) {
       val args = splitJsCallArgs(expr.substring("$.retainQueryParameters(".length, expr.length - 1))
-      if (args.size != 2 || args[0].trim() != "url") return null
+      if (args.size !in 2..3 || args[0].trim() != "url") return null
+      if (args.size == 3 && args[2].trim() !in listOf("null", "undefined")) return null
       val keyPattern = parseJsStringLiteral(args[1].trim()) ?: return null
       if (!isValidRegex(keyPattern)) return null
       val action =
@@ -649,11 +674,7 @@ object UntrackerIrAdapter {
 
       // 6a. Inline path replace: $.setEncodedPath(url, $.getEncodedPath(url).replace(/.../i, ''))
       if (targetUrlExpr == "url") {
-        val replaceMatch =
-          Regex(
-              """^\$\.getEncodedPath\(url\)\.replace\((/.*?/[a-z]*)\s*,\s*('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\)$""",
-            )
-            .matchEntire(newPathExpr)
+        val replaceMatch = INLINE_PATH_REPLACE_REGEX.matchEntire(newPathExpr)
         if (replaceMatch != null) {
           val jsRegex = parseJsRegexLiteral(replaceMatch.groupValues[1]) ?: return null
           val repl = parseJsStringLiteral(replaceMatch.groupValues[2]) ?: return null
@@ -675,9 +696,7 @@ object UntrackerIrAdapter {
           splitJsCallArgs(targetUrlExpr.substring("$.setHost(".length, targetUrlExpr.length - 1))
         if (hostArgs.size == 2 && hostArgs[0].trim() == "url") {
           val newHost = parseJsStringLiteral(hostArgs[1].trim()) ?: return null
-          val prefixMatch =
-            Regex("""^('(?:\\.|[^'])*'|"(?:\\.|[^"])*")\s*\+\s*\$\.getEncodedPath\(url\)$""")
-              .matchEntire(newPathExpr)
+          val prefixMatch = PATH_PREFIX_CONCAT_REGEX.matchEntire(newPathExpr)
           if (prefixMatch != null) {
             val prefix = parseJsStringLiteral(prefixMatch.groupValues[1]) ?: return null
             return listOf(IrAction.HostRewrite(newHost = newHost, pathPrefix = prefix))
@@ -788,7 +807,7 @@ object UntrackerIrAdapter {
         i += 2
         continue
       }
-      if (c == '\n') return -1
+      if (c == '\n' || c == '\r') return -1
       if (c == '[') inClass = true
       else if (c == ']') inClass = false else if (c == '/' && !inClass) return i
       i++

@@ -263,4 +263,133 @@ class UntrackerIrAdapterTest {
         .cleanedUrl,
     )
   }
+
+  @Test
+  fun coversEveryRemainingUpstreamSiteAndHandlesCrlfAndInvalidPayloadsGracefully() {
+    val realSource = loadRealUntrackerSource()
+    // 1. CRLF line endings must produce identical compilation results
+    val crlfSource = realSource.replace("\n", "\r\n")
+    val lfModule = UntrackerIrAdapter.compile(realSource)
+    val crlfModule = UntrackerIrAdapter.compile(crlfSource)
+    assertEquals(lfModule.groups.size, crlfModule.groups.size)
+    assertEquals(lfModule.rules.size, crlfModule.rules.size)
+
+    // 2. HTML error page / garbage payload returns empty rules without crashing
+    val htmlModule = UntrackerIrAdapter.compile("<html><body>429 Too Many Requests</body></html>")
+    assertTrue(htmlModule.rules.isEmpty())
+    assertTrue(htmlModule.groups.isEmpty())
+
+    // 3. Exhaustively verify remaining upstream site rules
+    val runtime = LimiIrRuntime(LimiIrLinker.link(listOf(lfModule)))
+    val mask = IrSource.UNTRACKER.mask
+
+    assertEquals(
+      "https://example.com/found",
+      runtime
+        .cleanUrlSync(
+          "https://search.app/?link=https%3A%2F%2Fexample.com%2Ffound%3Futm_source%3Ds",
+          mask,
+        )
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.aliexpress.com/item/100500.html",
+      runtime
+        .cleanUrlSync("https://www.aliexpress.com/item/100500.html?spm=a2g0o&aff_fcid=1", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://movie.douban.com/subject/1292052/",
+      runtime
+        .cleanUrlSync("https://movie.douban.com/subject/1292052/?from=showing&dt_dapp=1", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.douyin.com/video/7123456",
+      runtime
+        .cleanUrlSync("https://www.douyin.com/video/7123456?previous_page=app_code_link", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.facebook.com/story.php?story_fbid=1&id=2",
+      runtime
+        .cleanUrlSync(
+          "https://www.facebook.com/story.php?story_fbid=1&id=2&rdid=abc&share_url=xyz",
+          mask,
+        )
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://m.facebook.com/reel/999",
+      runtime.cleanUrlSync("https://m.facebook.com/reel/999?s=yWDuG2&fs=e", mask).cleanedUrl,
+    )
+    assertEquals(
+      "https://www.instagram.com/p/C12345/",
+      runtime
+        .cleanUrlSync("https://www.instagram.com/p/C12345/?igsh=MzRlODBiNWFlZA==", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.kuaishou.com/short-video/3xabc",
+      runtime
+        .cleanUrlSync("https://www.kuaishou.com/short-video/3xabc?fid=1&cc=share_copylink", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.linkedin.com/posts/alice_kotlin-activity-123",
+      runtime
+        .cleanUrlSync("https://www.linkedin.com/posts/alice_kotlin-activity-123?rcm=track", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://y.music.163.com/m/song?id=186016",
+      runtime
+        .cleanUrlSync("https://y.music.163.com/m/song?id=186016&userid=99&dlt=0846", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.netflix.com/title/80057281",
+      runtime.cleanUrlSync("https://www.netflix.com/title/80057281?s=a&trkid=123", mask).cleanedUrl,
+    )
+    assertEquals(
+      "https://www.xiaohongshu.com/discovery/item/65abc?xsec_token=tok1",
+      runtime
+        .cleanUrlSync(
+          "https://www.xiaohongshu.com/discovery/item/65abc?xsec_token=tok1&xsec_source=pc_feed",
+          mask,
+        )
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://post.smzdm.com/p/a123/",
+      runtime.cleanUrlSync("https://post.smzdm.com/p/a123/?zdm_ss=Android", mask).cleanedUrl,
+    )
+    assertEquals(
+      "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      runtime
+        .cleanUrlSync("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc123", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://detail.tmall.com/item.htm?id=556677",
+      runtime
+        .cleanUrlSync("https://detail.tmall.com/item.htm?id=556677&spm=a21n57&ns=1", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.threads.com/@user/post/C123?keep=1",
+      runtime
+        .cleanUrlSync("https://www.threads.com/@user/post/C123?keep=1&xmt=AQGz&slof=1", mask)
+        .cleanedUrl,
+    )
+    assertEquals(
+      "https://www.tiktok.com/@user/video/7123456",
+      runtime
+        .cleanUrlSync(
+          "https://www.tiktok.com/@user/video/7123456?is_from_webapp=1&sender_device=pc",
+          mask,
+        )
+        .cleanedUrl,
+    )
+  }
 }

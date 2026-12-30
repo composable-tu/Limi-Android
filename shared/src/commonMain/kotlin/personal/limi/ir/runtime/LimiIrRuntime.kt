@@ -1043,13 +1043,33 @@ class LimiIrRuntime(val bundle: IrBundle) {
     private const val MAX_REDIRECT_HOPS = 8
     private const val MAX_DECODE_PASSES = 10
     private val BLOCKED_SCHEMES = setOf("javascript", "data", "vbscript", "file")
-    private val TEMPLATE_PLACEHOLDER_REGEX = Regex("\\$(\\d+)")
+    internal const val TEMPLATE_PLACEHOLDER_PATTERN = "\\$(\\d+)"
+    internal const val CLEARURLS_HOST_STEM_PATTERN =
+      """^\^https?\??:(?:\\/|/){2}(?:\(\?:[^)|]*\\\.(?:\|[^)|]*\\\.)*\)[*+?]*)*(?:www\\\.)?([a-z0-9-]{2,})(?:\\\.|\(\?:\\\.)"""
+    internal const val SAFE_LABEL_PATTERN = "^[a-z0-9-]{2,}$"
+    internal const val EXACT_HOST_REGEX_PATTERN = """^[a-z0-9-]+(?:\\\.[a-z0-9-]+)+$"""
+    internal const val SUFFIX_HOST_REGEX_PATTERN =
+      """^(?:\.\+\\\.|\(\?:\.\+\\\.\)\?|\(\.\+\\\.\)\?|\([a-z0-9|]+\\\.\)\?|\([a-z0-9|]+\)\\\.|\(\([a-z0-9|]+\)\\\.\)\?)([a-z0-9-]+(?:\\\.[a-z0-9-]+)+)$"""
+    internal const val STEM_HOST_REGEX_PATTERN =
+      """^(?:\.\+\\\.|\(\.\+\\\.\)\?|\([a-z0-9|]+\\\.\)\?|\([a-z0-9|]+\)\\\.)?([a-z0-9-]{2,})\\\.(.+)$"""
+
+    private val TEMPLATE_PLACEHOLDER_REGEX = Regex(TEMPLATE_PLACEHOLDER_PATTERN)
     private val CLEARURLS_HOST_STEM_REGEX =
-      Regex(
-        """^\^https?\??:(?:\\/|/){2}(?:\(\?:[^)|]*\\\.(?:\|[^)|]*\\\.)*\)[*+?]*)*(?:www\\\.)?([a-z0-9-]{2,})(?:\\\.|\(\?:\\\.)""",
-        RegexOption.IGNORE_CASE,
+      Regex(CLEARURLS_HOST_STEM_PATTERN, RegexOption.IGNORE_CASE)
+    private val SAFE_LABEL_REGEX = Regex(SAFE_LABEL_PATTERN)
+    private val EXACT_HOST_REGEX = Regex(EXACT_HOST_REGEX_PATTERN, RegexOption.IGNORE_CASE)
+    private val SUFFIX_HOST_REGEX = Regex(SUFFIX_HOST_REGEX_PATTERN, RegexOption.IGNORE_CASE)
+    private val STEM_HOST_REGEX = Regex(STEM_HOST_REGEX_PATTERN, RegexOption.IGNORE_CASE)
+
+    internal val STATIC_REGEX_PATTERNS: List<Pair<String, String>> =
+      listOf(
+        "LimiIrRuntime.TEMPLATE_PLACEHOLDER_PATTERN" to TEMPLATE_PLACEHOLDER_PATTERN,
+        "LimiIrRuntime.CLEARURLS_HOST_STEM_PATTERN" to CLEARURLS_HOST_STEM_PATTERN,
+        "LimiIrRuntime.SAFE_LABEL_PATTERN" to SAFE_LABEL_PATTERN,
+        "LimiIrRuntime.EXACT_HOST_REGEX_PATTERN" to EXACT_HOST_REGEX_PATTERN,
+        "LimiIrRuntime.SUFFIX_HOST_REGEX_PATTERN" to SUFFIX_HOST_REGEX_PATTERN,
+        "LimiIrRuntime.STEM_HOST_REGEX_PATTERN" to STEM_HOST_REGEX_PATTERN,
       )
-    private val SAFE_LABEL_REGEX = Regex("^[a-z0-9-]{2,}$")
 
     /**
      * Conservative static host index extractor. Never returns a narrower key than the matcher
@@ -1102,32 +1122,20 @@ class LimiIrRuntime(val bundle: IrBundle) {
       for (branch in branches) {
         val cleaned = branch.removePrefix("^").removeSuffix("$")
         // Exact escaped hostname (e.g. www\.douban\.com)
-        if (
-          Regex("""^[a-z0-9-]+(?:\\\.[a-z0-9-]+)+$""", RegexOption.IGNORE_CASE).matches(cleaned)
-        ) {
+        if (EXACT_HOST_REGEX.matches(cleaned)) {
           keys += IndexKey.Exact(cleaned.replace("\\.", ".").lowercase())
           continue
         }
         // Leading wildcard / subdomain alternation + literal domain
         // e.g. .+\.bilibili\.com, (.+\.)?reddit\.com, (m|www)\.facebook\.com,
         // ((music|www)\.)?youtube\.com
-        val suffixMatch =
-          Regex(
-              """^(?:\.\+\\\.|\(\?:\.\+\\\.\)\?|\(\.\+\\\.\)\?|\([a-z0-9|]+\\\.\)\?|\([a-z0-9|]+\)\\\.|\(\([a-z0-9|]+\)\\\.\)\?)([a-z0-9-]+(?:\\\.[a-z0-9-]+)+)$""",
-              RegexOption.IGNORE_CASE,
-            )
-            .matchEntire(cleaned)
+        val suffixMatch = SUFFIX_HOST_REGEX.matchEntire(cleaned)
         if (suffixMatch != null) {
           keys += IndexKey.Suffix(suffixMatch.groupValues[1].replace("\\.", ".").lowercase())
           continue
         }
         // Multi-TLD / single stem (e.g. .+\.amazon\.(com|co\.jp|...), amzn\.(asia|eu|to))
-        val stemMatch =
-          Regex(
-              """^(?:\.\+\\\.|\(\.\+\\\.\)\?|\([a-z0-9|]+\\\.\)\?|\([a-z0-9|]+\)\\\.)?([a-z0-9-]{2,})\\\.(.+)$""",
-              RegexOption.IGNORE_CASE,
-            )
-            .matchEntire(cleaned)
+        val stemMatch = STEM_HOST_REGEX.matchEntire(cleaned)
         val stem = stemMatch?.groupValues?.getOrNull(1)?.lowercase()
         if (stem != null && stem != "www" && stem != "m" && SAFE_LABEL_REGEX.matches(stem)) {
           keys += IndexKey.Stem(stem)
