@@ -1,3 +1,13 @@
+import java.io.File
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -81,6 +91,9 @@ kotlin {
     commonTest.dependencies {
       implementation(libs.kotlin.test)
     }
+    getByName("androidHostTest").dependencies {
+      implementation(project(":tear-host"))
+    }
   }
 }
 
@@ -106,3 +119,36 @@ tasks
   .configureEach {
     dependsOn("exportLibraryDefinitions")
   }
+
+abstract class PrepareTearHostTask : DefaultTask() {
+  @get:Classpath abstract val runtimeClasspath: ConfigurableFileCollection
+
+  @get:OutputFile abstract val launcherFile: RegularFileProperty
+
+  @get:Input abstract val mainClass: Property<String>
+
+  @TaskAction
+  fun generate() {
+    val file = launcherFile.get().asFile
+    file.parentFile.mkdirs()
+    val cp = runtimeClasspath.files.joinToString(File.pathSeparator) { it.absolutePath }
+    val javaBin = File(System.getProperty("java.home"), "bin/java").absolutePath
+    file.writeText(
+      """
+      #!/bin/sh
+      exec "$javaBin" -cp "$cp" ${mainClass.get()} "$@"
+      """
+        .trimIndent() + "\n",
+    )
+    file.setExecutable(true)
+  }
+}
+
+tasks.register<PrepareTearHostTask>("prepareTearHost") {
+  group = "verification"
+  description = "Builds the Anomaly Tear Kotlin host launcher for :shared model tests."
+  dependsOn("compileAndroidHostTest")
+  runtimeClasspath.from(tasks.named<Test>("testAndroidHostTest").map { it.classpath })
+  launcherFile.set(layout.buildDirectory.file("tear-host/limi-tear-host"))
+  mainClass.set("personal.limi.tear.LimiTearMainKt")
+}

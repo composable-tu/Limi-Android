@@ -33,3 +33,4 @@ dependencyResolutionManagement {
 
 include(":androidApp")
 include(":shared")
+include(":tear-host")
