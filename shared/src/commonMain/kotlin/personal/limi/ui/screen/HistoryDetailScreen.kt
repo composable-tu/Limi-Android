@@ -33,14 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.darkokoa.pangu.Pangu
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.back
 import limi.shared.generated.resources.cancel
@@ -54,6 +50,7 @@ import limi.shared.generated.resources.processing_results
 import limi.shared.generated.resources.time_label
 import org.jetbrains.compose.resources.stringResource
 import personal.limi.data.model.LimiHistoryEntity
+import personal.limi.platform.PlatformDateTimeFormatter
 import personal.limi.ui.HistoryDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,7 +176,7 @@ fun HistoryDetailScreen(
 
       SelectionContainer {
         Text(
-          text = Pangu.spacingText(formatDateTime(history.datetime, LocalContext.current)),
+          text = Pangu.spacingText(PlatformDateTimeFormatter.formatDateTime(history.datetime)),
           modifier = Modifier.padding(vertical = 8.dp),
           style = MaterialTheme.typography.bodyMedium,
         )
@@ -188,16 +185,5 @@ fun HistoryDetailScreen(
       Spacer(modifier = Modifier.height(16.dp))
       Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding()))
     }
-  }
-}
-
-private fun formatDateTime(dateTimeString: String, context: android.content.Context): String {
-  return try {
-    val dateTime = LocalDateTime.parse(dateTimeString.replace(" ", "T"))
-    val locale = context.resources.configuration.locales[0]
-    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale)
-    dateTime.format(formatter)
-  } catch (_: Exception) {
-    dateTimeString
   }
 }

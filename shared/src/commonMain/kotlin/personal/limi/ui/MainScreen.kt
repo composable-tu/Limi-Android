@@ -46,18 +46,21 @@ enum class MainScreen(val titleResId: StringResource, val icon: SymbolIcon) {
 
 @Composable
 @Preview
-fun LimiApp(
-  viewModel: MainViewModel = viewModel { MainViewModel() },
-  navController: NavHostController = rememberNavController(),
+fun LimiApp(viewModel: MainViewModel = viewModel { MainViewModel() }) {
+  LimiAppContent(viewModel = viewModel, navController = rememberNavController())
+}
+
+@Composable
+internal fun LimiAppContent(
+  viewModel: MainViewModel,
+  navController: NavHostController,
 ) {
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: MainScreen.Home.name
   val currentScreen = MainScreen.valueOf(currentRoute)
 
   Scaffold(
-    bottomBar = {
-      AppNavBar(currentScreen, navController)
-    },
+    bottomBar = { AppNavBar(currentScreen, navController) },
   ) { innerPadding ->
     NavHost(
       navController = navController,
@@ -93,7 +96,7 @@ fun LimiApp(
           },
         ) {
           when (screen) {
-            MainScreen.Home -> HomeScreen()
+            MainScreen.Home -> HomeScreen(viewModel)
             MainScreen.Rule -> RuleScreen(viewModel, MainScreen.Rule.titleResId)
             MainScreen.Setting -> SettingScreen(viewModel, MainScreen.Setting.titleResId)
           }
@@ -113,9 +116,7 @@ fun AppNavBar(currentScreen: MainScreen, navController: NavHostController) {
         selected = currentScreen == screen,
         onClick = {
           navController.navigate(screen.name) {
-            popUpTo(navController.graph.startDestinationId) {
-              saveState = true
-            }
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
             launchSingleTop = true
             restoreState = true
           }
@@ -126,6 +127,5 @@ fun AppNavBar(currentScreen: MainScreen, navController: NavHostController) {
 }
 
 // 根据路由名称获取屏幕的索引
-private fun getScreenIndex(route: String?): Int {
-  return MainScreen.entries.indexOfFirst { it.name == route }
-}
+private fun getScreenIndex(route: String?): Int =
+  MainScreen.entries.indexOfFirst { it.name == route }

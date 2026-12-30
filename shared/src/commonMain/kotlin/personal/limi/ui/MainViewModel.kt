@@ -1,13 +1,8 @@
 package personal.limi.ui
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,6 +15,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.CloudRuleRepository
@@ -28,15 +24,16 @@ import personal.limi.logic.rules.cloud.brave.DebounceRuleKeys
 import personal.limi.logic.rules.cloud.brave.QueryFilterRuleKeys
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsRuleKeys
 import personal.limi.logic.rules.cloud.firefox.FirefoxRuleKeys
+import personal.limi.platform.LimiPlatformActions
+import personal.limi.platform.PlatformImageRef
+import personal.limi.platform.ioDispatcher
 import personal.limi.ui.screen.SettingIds
-import personal.limi.ui.share_panel.SharePanelActivity
 import personal.limi.utils.DatabaseHolder
 import personal.limi.utils.asState
 import personal.limi.utils.datastore.DataStorePreferences
 import personal.limi.utils.room.LimiHistoryDao
-import personal.limi.utils.startPlayBarcodeScanner
 
-class MainViewModel() : ViewModel() {
+class MainViewModel : ViewModel() {
   val dao: LimiHistoryDao = DatabaseHolder.database.getLimiHistoryDao()
 
   val historyListStateFlow: StateFlow<List<LimiHistoryEntity>> =
@@ -129,7 +126,7 @@ class MainViewModel() : ViewModel() {
 
   fun syncCloudRules() {
     if (_isSyncingCloudRules.value) return
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch(ioDispatcher) {
       _isSyncingCloudRules.value = true
       try {
         val syncTasks =
@@ -212,41 +209,28 @@ class MainViewModel() : ViewModel() {
   fun setUsedIntentFilter(bool: Boolean) =
     DataStorePreferences.putBooleanSync(SettingIds.USE_INTENT_FILTER, bool)
 
-  fun startSharePanel(context: Context) {
-    val intent =
-      Intent(context, SharePanelActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK and Intent.FLAG_ACTIVITY_CLEAR_TASK)
-      }
-    context.startActivity(intent)
+  fun startSharePanel(platformActions: LimiPlatformActions) {
+    platformActions.openSharePanel()
   }
 
-  fun startScanQRCode(context: Context) {
-    viewModelScope.launch(Dispatchers.Main) {
+  fun startScanQRCode(platformActions: LimiPlatformActions) {
+    viewModelScope.launch {
       try {
-        val result = withContext(Dispatchers.IO) { startPlayBarcodeScanner(context) }
-        val intent =
-          Intent(context, SharePanelActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK and Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra(
-              Intent.EXTRA_TEXT,
-              if (result.isNotEmpty()) result.joinToString("\n") else "扫码结果为空",
-            )
-          }
-        context.startActivity(intent)
+        val result = withContext(ioDispatcher) { platformActions.scanQrCodeFromCamera() }
+        val text = if (result.isNotEmpty()) result.joinToString("\n") else "扫码结果为空"
+        platformActions.openSharePanel(initialText = text)
+      } catch (e: CancellationException) {
+        throw e
       } catch (_: Exception) {}
     }
   }
 
-  fun startSelectFromGallery(context: Context, imageUri: Uri?) {
-    if (imageUri != null) {
-      val intent =
-        Intent(context, SharePanelActivity::class.java).apply {
-          action = Intent.ACTION_SEND
-          type = "image/*"
-          putExtra(Intent.EXTRA_STREAM, imageUri)
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      context.startActivity(intent)
+  fun startSelectFromGallery(
+    platformActions: LimiPlatformActions,
+    image: PlatformImageRef?,
+  ) {
+    if (image != null) {
+      platformActions.openSharePanel(image = image)
     }
   }
 

@@ -1,10 +1,5 @@
 package personal.limi.ui.screen
 
-import android.content.Intent
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -54,7 +49,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -67,12 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.darkokoa.pangu.Pangu
 import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.app_name
 import limi.shared.generated.resources.from_text
@@ -80,7 +74,9 @@ import limi.shared.generated.resources.no_history
 import limi.shared.generated.resources.scan_qrcode
 import limi.shared.generated.resources.select_from_gallery
 import org.jetbrains.compose.resources.stringResource
-import personal.limi.ui.HistoryDetailActivity
+import personal.limi.platform.LocalPlatformActions
+import personal.limi.platform.PlatformDateTimeFormatter
+import personal.limi.platform.rememberPlatformImagePicker
 import personal.limi.ui.MainViewModel
 import personal.limi.ui.components.preference.navigation
 import personal.limi.ui.components.preference.preferenceLazyGroup
@@ -97,7 +93,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
     }
   }
   val focusRequester = remember { FocusRequester() }
-  val context = LocalContext.current
+  val platformActions = LocalPlatformActions.current
   val layoutDirection = LocalLayoutDirection.current
   val historyList by viewModel.historyListStateFlow.collectAsState()
 
@@ -133,12 +129,9 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
           // 提取日期部分 (YYYY-MM-DD)
           it.datetime.substringBefore("T")
         }
-        val locale = context.resources.configuration.locales[0]
 
         groupedHistory.forEach { (date, histories) ->
-          val localDate = LocalDate.parse(date)
-          val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
-          val formattedDate = Pangu.spacingText(localDate.format(formatter))
+          val formattedDate = Pangu.spacingText(PlatformDateTimeFormatter.formatDate(date))
           preferenceLazyGroup(title = formattedDate, groupKey = "history_date_$date") {
             histories.forEach { history ->
               val timePart = history.datetime.substringAfter("T").substringBeforeLast(".")
@@ -146,21 +139,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                 key = "history_${history.id}",
                 title = timePart,
                 summary = history.processedUrl,
-                onClick = {
-                  val intent =
-                    Intent(
-                        context,
-                        HistoryDetailActivity::class.java,
-                      )
-                      .apply {
-                        putExtra("history_id", history.id)
-                        putExtra("history_origin_url", history.originUrl)
-                        putExtra("history_processed_url", history.processedUrl)
-                        putExtra("history_datetime", history.datetime)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                      }
-                  context.startActivity(intent)
-                },
+                onClick = { platformActions.openHistoryDetail(history) },
               )
             }
           }
@@ -197,7 +176,11 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
 
       var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
-      BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
+      NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = fabMenuExpanded,
+        onBackCompleted = { fabMenuExpanded = false },
+      )
 
       FloatingActionButtonMenu(
         modifier = Modifier.align(Alignment.BottomEnd),
@@ -240,10 +223,9 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
           }
         },
       ) {
-        val pickMedia =
-          rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            viewModel.startSelectFromGallery(context, uri)
-          }
+        val launchImagePicker = rememberPlatformImagePicker { image ->
+          viewModel.startSelectFromGallery(platformActions, image)
+        }
         items.forEachIndexed { i, item ->
           FloatingActionButtonMenuItem(
             modifier =
@@ -278,12 +260,9 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
             onClick = {
               fabMenuExpanded = false
               when (item.second) {
-                fromText -> viewModel.startSharePanel(context)
-                scanQRCode -> viewModel.startScanQRCode(context)
-                selectFromGallery ->
-                  pickMedia.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                  )
+                fromText -> viewModel.startSharePanel(platformActions)
+                scanQRCode -> viewModel.startScanQRCode(platformActions)
+                selectFromGallery -> launchImagePicker()
               }
             },
             icon = { MaterialSymbol.Outlined(item.first, weight = FontWeight.Normal) },

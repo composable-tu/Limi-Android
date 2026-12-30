@@ -1,6 +1,5 @@
 package personal.limi.ui.screen
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -18,14 +17,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.about
@@ -41,12 +37,11 @@ import limi.shared.generated.resources.use_intent_filter
 import limi.shared.generated.resources.use_intent_filter_desc
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import personal.limi.platform.LocalPlatformActions
 import personal.limi.ui.MainViewModel
-import personal.limi.ui.OSSLicenseMenuActivity
 import personal.limi.ui.components.preference.navigation
 import personal.limi.ui.components.preference.preferenceLazyGroup
 import personal.limi.ui.components.preference.switch
-import personal.limi.utils.openUrl
 
 object SettingIds {
   const val INCOGNITO_MODE = "incognito_mode"
@@ -65,19 +60,9 @@ fun SettingScreen(
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
   val layoutDirection = LocalLayoutDirection.current
-  val context = LocalContext.current
-  val appVersion by
-    produceState(initialValue = "") {
-      value =
-        try {
-          val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-          val versionName = packageInfo.versionName
-          val versionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
-          "v$versionName ($versionCode)"
-        } catch (_: Exception) {
-          "Unknown"
-        }
-    }
+  val platformActions = LocalPlatformActions.current
+  val appVersion = platformActions.appVersion
+
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
@@ -138,17 +123,11 @@ fun SettingScreen(
         navigation(
           title = openSourceRepo,
           summary = OPEN_SOURCE_REPO_URL,
-          onClick = { context.openUrl(OPEN_SOURCE_REPO_URL) },
+          onClick = { platformActions.openUrl(OPEN_SOURCE_REPO_URL) },
         )
         navigation(
           title = openSourceLicense,
-          onClick = {
-            val intent =
-              Intent(context, OSSLicenseMenuActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-              }
-            context.startActivity(intent)
-          },
+          onClick = { platformActions.openOssLicenseMenu() },
         )
       }
       item { Spacer(Modifier.height(8.dp)) }
