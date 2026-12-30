@@ -33,9 +33,12 @@ interface IrNetworkResolver {
 }
 
 /**
- * Pure Back-End Runtime that materializes a declarative [IrBundle] into in-memory Host inverted
- * indexes, O(1) global exact-parameter maps, and lazily compiled regexes, then executes the
- * deterministic 3-stage cleaning pipeline.
+ * Pure Back-End Runtime that materializes a declarative [IrBundle] into:
+ * 1. Global O(1) exact-parameter maps & prefix strips (for unscoped rules without excludes)
+ * 2. Host inverted indexes (`exact`, `suffix`, `stem`, `global`, `fallback`)
+ * 3. Per-`(scope, excludes)` [CompiledScopeGroup]s so shared URL/exception matchers (e.g. ClearURLs
+ *    `globalRules`'s 48 exceptions or per-site Brave/ClearURLs rules) are evaluated at most
+ *    **once** per URL, with O(1) exact-parameter maps inside every matched group.
  */
 class LimiIrRuntime(val bundle: IrBundle) {
 
@@ -69,6 +72,9 @@ class LimiIrRuntime(val bundle: IrBundle) {
       }
     }
 
+    val scopeGroupsByKey = LinkedHashMap<ScopeKey, CompiledScopeGroup>()
+    var nextGroupId = 0
+
     for (rule in bundle.rules) {
       val compiled = CompiledRule(rule)
       val action = rule.action
@@ -98,30 +104,37 @@ class LimiIrRuntime(val bundle: IrBundle) {
         }
       }
 
-      val indexTargets = extractIndexKeys(rule.scope)
+      val scopeKey = ScopeKey(rule.scope, rule.excludes)
+      val group =
+        scopeGroupsByKey.getOrPut(scopeKey) {
+          CompiledScopeGroup(
+            groupId = nextGroupId++,
+            scope = rule.scope,
+            excludes = rule.excludes,
+          )
+        }
+      group.add(compiled)
+    }
+
+    for (group in scopeGroupsByKey.values) {
+      group.finalizeOrder()
+      val indexTargets = extractIndexKeys(group.scope)
       if (indexTargets.isEmpty()) {
-        fallbackBucket.add(compiled)
+        fallbackBucket.addGroup(group)
       } else {
         for (target in indexTargets) {
           when (target) {
-            IndexKey.Global -> globalBucket.add(compiled)
+            IndexKey.Global -> globalBucket.addGroup(group)
             is IndexKey.Exact ->
-              hostExactBuckets.getOrPut(target.host) { MutableRuntimeBucket() }.add(compiled)
+              hostExactBuckets.getOrPut(target.host) { MutableRuntimeBucket() }.addGroup(group)
             is IndexKey.Suffix ->
-              hostSuffixBuckets.getOrPut(target.suffix) { MutableRuntimeBucket() }.add(compiled)
+              hostSuffixBuckets.getOrPut(target.suffix) { MutableRuntimeBucket() }.addGroup(group)
             is IndexKey.Stem ->
-              hostStemBuckets.getOrPut(target.stem) { MutableRuntimeBucket() }.add(compiled)
+              hostStemBuckets.getOrPut(target.stem) { MutableRuntimeBucket() }.addGroup(group)
           }
         }
       }
     }
-
-    // Ensure deterministic redirect ordering inside every bucket
-    globalBucket.sortRedirects()
-    fallbackBucket.sortRedirects()
-    hostExactBuckets.values.forEach { it.sortRedirects() }
-    hostSuffixBuckets.values.forEach { it.sortRedirects() }
-    hostStemBuckets.values.forEach { it.sortRedirects() }
   }
 
   /** Synchronous pure URL cleaning (runs all local rules; skips network-backed short links). */
@@ -296,17 +309,31 @@ class LimiIrRuntime(val bundle: IrBundle) {
     val buckets = collectCandidateBuckets(url.host.lowercase())
     var bestRule: CompiledRule? = null
     var bestTarget: Url? = null
+    var seenGroupIds: HashSet<Int>? = null
 
     for (bucket in buckets) {
-      for (rule in bucket.localRedirects) {
-        val effMask = rule.effectiveActiveMask(activeMask, overrides)
-        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
-        if (bestRule != null && rule.rule.priority < bestRule.rule.priority) continue
-        if (!rule.matches(url, urlString)) continue
-        val target = resolveLocalRedirect(url, urlString, rule) ?: continue
-        if (bestRule == null || rule.rule.priority > bestRule.rule.priority) {
-          bestRule = rule
-          bestTarget = target
+      if ((bucket.localRedirectMask and activeMask) == 0) continue
+      for (group in bucket.localRedirectGroups) {
+        if ((group.localRedirectMask and activeMask) == 0) continue
+        if (bestRule != null && group.maxLocalRedirectPriority < bestRule.rule.priority) continue
+        if (buckets.size > 1) {
+          val seen = seenGroupIds ?: HashSet<Int>().also { seenGroupIds = it }
+          if (!seen.add(group.groupId)) continue
+        }
+
+        var groupMatched: Boolean? = null
+        for (rule in group.localRedirects) {
+          if (bestRule != null && rule.rule.priority < bestRule.rule.priority) break
+          val effMask = rule.effectiveActiveMask(activeMask, overrides)
+          if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
+          val matched = groupMatched ?: group.matches(url, urlString).also { groupMatched = it }
+          if (!matched) break
+          val target = resolveLocalRedirect(url, urlString, rule) ?: continue
+          if (bestRule == null || rule.rule.priority > bestRule.rule.priority) {
+            bestRule = rule
+            bestTarget = target
+          }
+          break
         }
       }
     }
@@ -335,32 +362,45 @@ class LimiIrRuntime(val bundle: IrBundle) {
     traces: MutableList<IrAppliedRuleTrace>?,
   ): Url? {
     val buckets = collectCandidateBuckets(url.host.lowercase())
+    var seenGroupIds: HashSet<Int>? = null
+
     for (bucket in buckets) {
-      for (rule in bucket.networkRedirects) {
-        val effMask = rule.effectiveActiveMask(activeMask, overrides)
-        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
-        if (!rule.matches(url, urlString)) continue
-        val action = rule.rule.action as IrAction.UnwrapRedirect
-        val rawTarget =
-          when (val extractor = action.extractor) {
-            IrRedirectExtractor.NetworkLocation -> networkResolver.fetchRedirectLocation(url)
-            is IrRedirectExtractor.NetworkBodyRegex -> {
-              val body = networkResolver.fetchBodyText(url) ?: continue
-              rule.extractorRegex?.find(body)?.groupValues?.getOrNull(1)
-            }
-            else -> null
-          } ?: continue
-        val resolved =
-          resolveRelativeOrAbsoluteTarget(url, rawTarget, action.allowedSchemes) ?: continue
-        traces?.add(
-          IrAppliedRuleTrace(
-            stage = "network_redirect",
-            ruleId = rule.rule.id,
-            sourceMask = rule.rule.sourceMask,
-            detail = resolved.toString(),
-          ),
-        )
-        return resolved
+      if ((bucket.networkRedirectMask and activeMask) == 0) continue
+      for (group in bucket.networkRedirectGroups) {
+        if ((group.networkRedirectMask and activeMask) == 0) continue
+        if (buckets.size > 1) {
+          val seen = seenGroupIds ?: HashSet<Int>().also { seenGroupIds = it }
+          if (!seen.add(group.groupId)) continue
+        }
+
+        var groupMatched: Boolean? = null
+        for (rule in group.networkRedirects) {
+          val effMask = rule.effectiveActiveMask(activeMask, overrides)
+          if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
+          val matched = groupMatched ?: group.matches(url, urlString).also { groupMatched = it }
+          if (!matched) break
+          val action = rule.rule.action as IrAction.UnwrapRedirect
+          val rawTarget =
+            when (action.extractor) {
+              IrRedirectExtractor.NetworkLocation -> networkResolver.fetchRedirectLocation(url)
+              is IrRedirectExtractor.NetworkBodyRegex -> {
+                val body = networkResolver.fetchBodyText(url) ?: continue
+                rule.extractorRegex?.find(body)?.groupValues?.getOrNull(1)
+              }
+              else -> null
+            } ?: continue
+          val resolved =
+            resolveRelativeOrAbsoluteTarget(url, rawTarget, action.allowedSchemes) ?: continue
+          traces?.add(
+            IrAppliedRuleTrace(
+              stage = "network_redirect",
+              ruleId = rule.rule.id,
+              sourceMask = rule.rule.sourceMask,
+              detail = resolved.toString(),
+            ),
+          )
+          return resolved
+        }
       }
     }
     return null
@@ -377,64 +417,75 @@ class LimiIrRuntime(val bundle: IrBundle) {
     var currentString = current.toString()
     val buckets = collectCandidateBuckets(current.host.lowercase())
     val exemptMask = computeSourceExemptMask(current, currentString, activeMask)
-    val seenRuleIds = HashSet<String>()
+    var seenGroupIds: HashSet<Int>? = null
 
     for (bucket in buckets) {
-      for (rule in bucket.rewrites) {
-        if (!seenRuleIds.add(rule.rule.id)) continue
-        val effMask = rule.effectiveActiveMask(activeMask, overrides)
-        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
-        if (!rule.matches(current, currentString)) continue
+      if ((bucket.rewriteMask and activeMask) == 0) continue
+      for (group in bucket.rewriteGroups) {
+        if ((group.rewriteMask and activeMask) == 0) continue
+        if (buckets.size > 1) {
+          val seen = seenGroupIds ?: HashSet<Int>().also { seenGroupIds = it }
+          if (!seen.add(group.groupId)) continue
+        }
 
-        val updated =
-          when (val action = rule.rule.action) {
-            is IrAction.HostRewrite -> {
-              runCatching {
-                URLBuilder(current)
-                  .apply {
-                    host = action.newHost
-                    if (!action.pathPrefix.isNullOrEmpty()) {
-                      val curPath = current.encodedPath.ifEmpty { "/" }
-                      encodedPath =
-                        if (curPath.startsWith(action.pathPrefix)) curPath
-                        else action.pathPrefix + curPath
+        var groupMatched: Boolean? = null
+        for (rule in group.rewrites) {
+          val effMask = rule.effectiveActiveMask(activeMask, overrides)
+          if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
+          val matched =
+            groupMatched ?: group.matches(current, currentString).also { groupMatched = it }
+          if (!matched) break
+
+          val updated =
+            when (val action = rule.rule.action) {
+              is IrAction.HostRewrite -> {
+                runCatching {
+                  URLBuilder(current)
+                    .apply {
+                      host = action.newHost
+                      if (!action.pathPrefix.isNullOrEmpty()) {
+                        val curPath = current.encodedPath.ifEmpty { "/" }
+                        encodedPath =
+                          if (curPath.startsWith(action.pathPrefix)) curPath
+                          else action.pathPrefix + curPath
+                      }
                     }
-                  }
-                  .build()
-              }
-                .getOrNull()
-            }
-            is IrAction.PathRewrite -> {
-              val regex = rule.actionRegex ?: continue
-              val curPath = current.encodedPath
-              val newPath =
-                runCatching { regex.replace(curPath, action.replacement) }.getOrNull() ?: continue
-              if (newPath == curPath) null
-              else
-                runCatching { URLBuilder(current).apply { encodedPath = newPath }.build() }
+                    .build()
+                }
                   .getOrNull()
+              }
+              is IrAction.PathRewrite -> {
+                val regex = rule.actionRegex ?: continue
+                val curPath = current.encodedPath
+                val newPath =
+                  runCatching { regex.replace(curPath, action.replacement) }.getOrNull() ?: continue
+                if (newPath == curPath) null
+                else
+                  runCatching { URLBuilder(current).apply { encodedPath = newPath }.build() }
+                    .getOrNull()
+              }
+              is IrAction.RawRewrite -> {
+                val regex = rule.actionRegex ?: continue
+                val candidate =
+                  runCatching { regex.replace(currentString, action.replacement) }.getOrNull()
+                    ?: continue
+                if (candidate == currentString) null else runCatching { Url(candidate) }.getOrNull()
+              }
+              else -> null
             }
-            is IrAction.RawRewrite -> {
-              val regex = rule.actionRegex ?: continue
-              val candidate =
-                runCatching { regex.replace(currentString, action.replacement) }.getOrNull()
-                  ?: continue
-              if (candidate == currentString) null else runCatching { Url(candidate) }.getOrNull()
-            }
-            else -> null
-          }
 
-        if (updated != null && updated.toString() != currentString) {
-          current = updated
-          currentString = updated.toString()
-          traces?.add(
-            IrAppliedRuleTrace(
-              stage = "rewrite",
-              ruleId = rule.rule.id,
-              sourceMask = rule.rule.sourceMask,
-              detail = currentString,
-            ),
-          )
+          if (updated != null && updated.toString() != currentString) {
+            current = updated
+            currentString = updated.toString()
+            traces?.add(
+              IrAppliedRuleTrace(
+                stage = "rewrite",
+                ruleId = rule.rule.id,
+                sourceMask = rule.rule.sourceMask,
+                detail = currentString,
+              ),
+            )
+          }
         }
       }
     }
@@ -457,38 +508,47 @@ class LimiIrRuntime(val bundle: IrBundle) {
     val exemptMask = computeSourceExemptMask(url, urlString, activeMask)
     val buckets = collectCandidateBuckets(host)
 
-    // Collect matched whitelist rules and scoped/dynamic strip rules once per URL
+    // Evaluate each unique (scope, excludes) group at most ONCE per URL
+    val matchedGroups = ArrayList<CompiledScopeGroup>(4)
     val activeQueryWhitelists = ArrayList<CompiledRule>()
     val activeFragmentWhitelists = ArrayList<CompiledRule>()
-    val matchedQueryStrips = ArrayList<CompiledRule>()
-    val matchedFragmentStrips = ArrayList<CompiledRule>()
-    val seenIds = HashSet<String>()
+    var seenGroupIds: HashSet<Int>? = null
 
     for (bucket in buckets) {
-      for (rule in bucket.whitelists) {
-        if (!seenIds.add(rule.rule.id)) continue
-        val effMask = rule.effectiveActiveMask(activeMask, overrides)
-        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
-        if (!rule.matches(url, urlString)) continue
-        val action = rule.rule.action as IrAction.RetainParams
-        if (action.target == IrParamTarget.QUERY || action.target == IrParamTarget.BOTH) {
-          activeQueryWhitelists += rule
+      val relevantBucketMask =
+        (if (hasQuery) bucket.queryParamMask else 0) or
+          (if (hasFragment) bucket.fragmentParamMask else 0)
+      if ((relevantBucketMask and activeMask) == 0) continue
+
+      for (group in bucket.paramGroups) {
+        val relevantGroupMask =
+          (if (hasQuery) group.queryParamMask else 0) or
+            (if (hasFragment) group.fragmentParamMask else 0)
+        if ((relevantGroupMask and activeMask) == 0) continue
+
+        if (buckets.size > 1) {
+          val seen = seenGroupIds ?: HashSet<Int>().also { seenGroupIds = it }
+          if (!seen.add(group.groupId)) continue
         }
-        if (action.target == IrParamTarget.FRAGMENT || action.target == IrParamTarget.BOTH) {
-          activeFragmentWhitelists += rule
+
+        if (!group.matches(url, urlString)) continue
+        matchedGroups += group
+
+        if (hasQuery) {
+          for (wl in group.queryWhitelists) {
+            val effMask = wl.effectiveActiveMask(activeMask, overrides)
+            if (isEffective(effMask, activeMask, exemptMask, conflictPolicy)) {
+              activeQueryWhitelists += wl
+            }
+          }
         }
-      }
-      for (rule in bucket.paramStrips) {
-        if (!seenIds.add(rule.rule.id)) continue
-        val effMask = rule.effectiveActiveMask(activeMask, overrides)
-        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
-        if (!rule.matches(url, urlString)) continue
-        val action = rule.rule.action as IrAction.StripParam
-        if (action.target == IrParamTarget.QUERY || action.target == IrParamTarget.BOTH) {
-          matchedQueryStrips += rule
-        }
-        if (action.target == IrParamTarget.FRAGMENT || action.target == IrParamTarget.BOTH) {
-          matchedFragmentStrips += rule
+        if (hasFragment) {
+          for (wl in group.fragmentWhitelists) {
+            val effMask = wl.effectiveActiveMask(activeMask, overrides)
+            if (isEffective(effMask, activeMask, exemptMask, conflictPolicy)) {
+              activeFragmentWhitelists += wl
+            }
+          }
         }
       }
     }
@@ -537,11 +597,42 @@ class LimiIrRuntime(val bundle: IrBundle) {
           continue
         }
 
-        // 3. Check matched scoped / regex / value-conditional strip rules per value
+        // 3. Check matched scope-groups O(1) exact query strips
+        val scopedExactDeleteMask =
+          computeScopedExactDeleteMask(
+            matchedGroups,
+            keyLower,
+            isFragment = false,
+            activeMask,
+            overrides,
+          )
+        if (isEffective(scopedExactDeleteMask, activeMask, exemptMask, conflictPolicy)) {
+          queryChanged = true
+          traces?.add(
+            IrAppliedRuleTrace(
+              stage = "strip_scoped_exact",
+              ruleId = "scoped:$keyLower",
+              sourceMask = scopedExactDeleteMask,
+              detail = key,
+            ),
+          )
+          continue
+        }
+
+        // 4. Check matched scope-groups dynamic (regex / prefix / value-conditional) strip rules
         if (entry.value.isEmpty()) {
-          val stripRule = matchedQueryStrips.firstOrNull {
-            it.matchesParamKeyAndValue(key, keyLower, "")
-          }
+          val stripRule =
+            findDynamicStripRule(
+              matchedGroups,
+              key,
+              keyLower,
+              "",
+              isFragment = false,
+              activeMask,
+              exemptMask,
+              overrides,
+              conflictPolicy,
+            )
           if (stripRule != null) {
             queryChanged = true
             traces?.add(
@@ -558,9 +649,18 @@ class LimiIrRuntime(val bundle: IrBundle) {
         } else {
           val keptValues = ArrayList<String>(entry.value.size)
           for (value in entry.value) {
-            val stripRule = matchedQueryStrips.firstOrNull {
-              it.matchesParamKeyAndValue(key, keyLower, value)
-            }
+            val stripRule =
+              findDynamicStripRule(
+                matchedGroups,
+                key,
+                keyLower,
+                value,
+                isFragment = false,
+                activeMask,
+                exemptMask,
+                overrides,
+                conflictPolicy,
+              )
             if (stripRule != null) {
               queryChanged = true
               traces?.add(
@@ -604,7 +704,32 @@ class LimiIrRuntime(val bundle: IrBundle) {
           continue
         }
 
-        if (matchedFragmentStrips.any { it.matchesParamKeyAndValue(key, keyLower, value) }) {
+        val scopedExactDeleteMask =
+          computeScopedExactDeleteMask(
+            matchedGroups,
+            keyLower,
+            isFragment = true,
+            activeMask,
+            overrides,
+          )
+        if (isEffective(scopedExactDeleteMask, activeMask, exemptMask, conflictPolicy)) {
+          fragmentChanged = true
+          continue
+        }
+
+        if (
+          findDynamicStripRule(
+            matchedGroups,
+            key,
+            keyLower,
+            value,
+            isFragment = true,
+            activeMask,
+            exemptMask,
+            overrides,
+            conflictPolicy,
+          ) != null
+        ) {
           fragmentChanged = true
           continue
         }
@@ -658,6 +783,47 @@ class LimiIrRuntime(val bundle: IrBundle) {
       }
     }
     return deleteMask
+  }
+
+  private fun computeScopedExactDeleteMask(
+    matchedGroups: List<CompiledScopeGroup>,
+    keyLower: String,
+    isFragment: Boolean,
+    activeMask: Int,
+    overrides: RuleOverrides,
+  ): Int {
+    var deleteMask = 0
+    for (group in matchedGroups) {
+      val map = if (isFragment) group.exactFragmentStrips else group.exactQueryStrips
+      val rules = map[keyLower] ?: continue
+      for (rule in rules) {
+        deleteMask = deleteMask or rule.effectiveActiveMask(activeMask, overrides)
+      }
+    }
+    return deleteMask
+  }
+
+  private fun findDynamicStripRule(
+    matchedGroups: List<CompiledScopeGroup>,
+    key: String,
+    keyLower: String,
+    value: String,
+    isFragment: Boolean,
+    activeMask: Int,
+    exemptMask: Int,
+    overrides: RuleOverrides,
+    conflictPolicy: IrConflictPolicy,
+  ): CompiledRule? {
+    for (group in matchedGroups) {
+      val rules = if (isFragment) group.dynamicFragmentStrips else group.dynamicQueryStrips
+      if (rules.isEmpty()) continue
+      for (rule in rules) {
+        val effMask = rule.effectiveActiveMask(activeMask, overrides)
+        if (!isEffective(effMask, activeMask, exemptMask, conflictPolicy)) continue
+        if (rule.matchesParamKeyAndValue(key, keyLower, value)) return rule
+      }
+    }
+    return null
   }
 
   private fun computeSourceExemptMask(url: Url, urlString: String, activeMask: Int): Int {
@@ -805,44 +971,175 @@ class LimiIrRuntime(val bundle: IrBundle) {
     return parsed
   }
 
-  private class MutableRuntimeBucket {
+  private data class ScopeKey(
+    val scope: IrUrlMatcher,
+    val excludes: List<IrUrlMatcher>,
+  )
+
+  private class CompiledScopeGroup(
+    val groupId: Int,
+    val scope: IrUrlMatcher,
+    val excludes: List<IrUrlMatcher>,
+  ) {
+    private val compiledScope = CompiledUrlMatcher(scope)
+    private val compiledExcludes: List<CompiledUrlMatcher> by lazy {
+      excludes.map(::CompiledUrlMatcher)
+    }
+
     val localRedirects = ArrayList<CompiledRule>()
     val networkRedirects = ArrayList<CompiledRule>()
     val rewrites = ArrayList<CompiledRule>()
-    val whitelists = ArrayList<CompiledRule>()
-    val paramStrips = ArrayList<CompiledRule>()
+    val queryWhitelists = ArrayList<CompiledRule>()
+    val fragmentWhitelists = ArrayList<CompiledRule>()
+    val exactQueryStrips = HashMap<String, MutableList<CompiledRule>>()
+    val exactFragmentStrips = HashMap<String, MutableList<CompiledRule>>()
+    val dynamicQueryStrips = ArrayList<CompiledRule>()
+    val dynamicFragmentStrips = ArrayList<CompiledRule>()
 
-    val isEmpty: Boolean
-      get() =
-        localRedirects.isEmpty() &&
-          networkRedirects.isEmpty() &&
-          rewrites.isEmpty() &&
-          whitelists.isEmpty() &&
-          paramStrips.isEmpty()
+    var localRedirectMask: Int = 0
+      private set
+
+    var networkRedirectMask: Int = 0
+      private set
+
+    var rewriteMask: Int = 0
+      private set
+
+    var queryParamMask: Int = 0
+      private set
+
+    var fragmentParamMask: Int = 0
+      private set
+
+    var maxLocalRedirectPriority: Int = Int.MIN_VALUE
+      private set
+
+    val hasParams: Boolean
+      get() = queryParamMask != 0 || fragmentParamMask != 0
 
     fun add(rule: CompiledRule) {
+      val mask = rule.rule.sourceMask
       when (val action = rule.rule.action) {
         is IrAction.UnwrapRedirect ->
           when (action.extractor) {
             IrRedirectExtractor.NetworkLocation,
-            is IrRedirectExtractor.NetworkBodyRegex -> networkRedirects += rule
-            else -> localRedirects += rule
+            is IrRedirectExtractor.NetworkBodyRegex -> {
+              networkRedirects += rule
+              networkRedirectMask = networkRedirectMask or mask
+            }
+            else -> {
+              localRedirects += rule
+              localRedirectMask = localRedirectMask or mask
+              if (rule.rule.priority > maxLocalRedirectPriority) {
+                maxLocalRedirectPriority = rule.rule.priority
+              }
+            }
           }
         is IrAction.HostRewrite,
         is IrAction.PathRewrite,
-        is IrAction.RawRewrite -> rewrites += rule
-        is IrAction.RetainParams -> whitelists += rule
-        is IrAction.StripParam -> paramStrips += rule
+        is IrAction.RawRewrite -> {
+          rewrites += rule
+          rewriteMask = rewriteMask or mask
+        }
+        is IrAction.RetainParams -> {
+          if (action.target == IrParamTarget.QUERY || action.target == IrParamTarget.BOTH) {
+            queryWhitelists += rule
+            queryParamMask = queryParamMask or mask
+          }
+          if (action.target == IrParamTarget.FRAGMENT || action.target == IrParamTarget.BOTH) {
+            fragmentWhitelists += rule
+            fragmentParamMask = fragmentParamMask or mask
+          }
+        }
+        is IrAction.StripParam -> {
+          val exactMatcher = action.matcher as? IrParamMatcher.Exact
+          val isExactNoValue = exactMatcher != null && action.valuePattern == null
+          if (action.target == IrParamTarget.QUERY || action.target == IrParamTarget.BOTH) {
+            queryParamMask = queryParamMask or mask
+            if (isExactNoValue) {
+              exactQueryStrips.getOrPut(exactMatcher.name) { ArrayList(2) } += rule
+            } else {
+              dynamicQueryStrips += rule
+            }
+          }
+          if (action.target == IrParamTarget.FRAGMENT || action.target == IrParamTarget.BOTH) {
+            fragmentParamMask = fragmentParamMask or mask
+            if (isExactNoValue) {
+              exactFragmentStrips.getOrPut(exactMatcher.name) { ArrayList(2) } += rule
+            } else {
+              dynamicFragmentStrips += rule
+            }
+          }
+        }
       }
     }
 
-    fun sortRedirects() {
-      localRedirects.sortWith(
-        compareByDescending<CompiledRule> { it.rule.priority }.thenBy { it.rule.id },
-      )
-      networkRedirects.sortWith(
-        compareByDescending<CompiledRule> { it.rule.priority }.thenBy { it.rule.id },
-      )
+    fun finalizeOrder() {
+      if (localRedirects.size > 1) {
+        localRedirects.sortWith(
+          compareByDescending<CompiledRule> { it.rule.priority }.thenBy { it.rule.id },
+        )
+      }
+      if (networkRedirects.size > 1) {
+        networkRedirects.sortWith(
+          compareByDescending<CompiledRule> { it.rule.priority }.thenBy { it.rule.id },
+        )
+      }
+    }
+
+    fun matches(url: Url, urlString: String): Boolean {
+      if (!compiledScope.matches(url, urlString)) return false
+      if (excludes.isEmpty()) return true
+      return compiledExcludes.none { it.matches(url, urlString) }
+    }
+  }
+
+  private class MutableRuntimeBucket {
+    val localRedirectGroups = ArrayList<CompiledScopeGroup>()
+    val networkRedirectGroups = ArrayList<CompiledScopeGroup>()
+    val rewriteGroups = ArrayList<CompiledScopeGroup>()
+    val paramGroups = ArrayList<CompiledScopeGroup>()
+
+    var localRedirectMask: Int = 0
+      private set
+
+    var networkRedirectMask: Int = 0
+      private set
+
+    var rewriteMask: Int = 0
+      private set
+
+    var queryParamMask: Int = 0
+      private set
+
+    var fragmentParamMask: Int = 0
+      private set
+
+    val isEmpty: Boolean
+      get() =
+        localRedirectGroups.isEmpty() &&
+          networkRedirectGroups.isEmpty() &&
+          rewriteGroups.isEmpty() &&
+          paramGroups.isEmpty()
+
+    fun addGroup(group: CompiledScopeGroup) {
+      if (group.localRedirects.isNotEmpty()) {
+        localRedirectGroups += group
+        localRedirectMask = localRedirectMask or group.localRedirectMask
+      }
+      if (group.networkRedirects.isNotEmpty()) {
+        networkRedirectGroups += group
+        networkRedirectMask = networkRedirectMask or group.networkRedirectMask
+      }
+      if (group.rewrites.isNotEmpty()) {
+        rewriteGroups += group
+        rewriteMask = rewriteMask or group.rewriteMask
+      }
+      if (group.hasParams) {
+        paramGroups += group
+        queryParamMask = queryParamMask or group.queryParamMask
+        fragmentParamMask = fragmentParamMask or group.fragmentParamMask
+      }
     }
   }
 
@@ -853,11 +1150,6 @@ class LimiIrRuntime(val bundle: IrBundle) {
   }
 
   private class CompiledRule(val rule: IrRule) {
-    private val compiledScope = CompiledUrlMatcher(rule.scope)
-    private val compiledExcludes: List<CompiledUrlMatcher> by lazy {
-      rule.excludes.map(::CompiledUrlMatcher)
-    }
-
     val extractorRegex: Regex? by lazy {
       val action = rule.action as? IrAction.UnwrapRedirect ?: return@lazy null
       when (val ex = action.extractor) {
@@ -911,12 +1203,6 @@ class LimiIrRuntime(val bundle: IrBundle) {
         mask = mask or srcMask
       }
       return mask
-    }
-
-    fun matches(url: Url, urlString: String): Boolean {
-      if (!compiledScope.matches(url, urlString)) return false
-      if (rule.excludes.isEmpty()) return true
-      return compiledExcludes.none { it.matches(url, urlString) }
     }
 
     fun retainsKey(key: String, keyLower: String): Boolean {
@@ -1043,6 +1329,7 @@ class LimiIrRuntime(val bundle: IrBundle) {
     private const val MAX_REDIRECT_HOPS = 8
     private const val MAX_DECODE_PASSES = 10
     private val BLOCKED_SCHEMES = setOf("javascript", "data", "vbscript", "file")
+
     internal const val TEMPLATE_PLACEHOLDER_PATTERN = "\\$(\\d+)"
     internal const val CLEARURLS_HOST_STEM_PATTERN =
       """^\^https?\??:(?:\\/|/){2}(?:\(\?:[^)|]*\\\.(?:\|[^)|]*\\\.)*\)[*+?]*)*(?:www\\\.)?([a-z0-9-]{2,})(?:\\\.|\(\?:\\\.)"""
@@ -1121,27 +1408,21 @@ class LimiIrRuntime(val bundle: IrBundle) {
       val keys = ArrayList<IndexKey>(branches.size)
       for (branch in branches) {
         val cleaned = branch.removePrefix("^").removeSuffix("$")
-        // Exact escaped hostname (e.g. www\.douban\.com)
         if (EXACT_HOST_REGEX.matches(cleaned)) {
           keys += IndexKey.Exact(cleaned.replace("\\.", ".").lowercase())
           continue
         }
-        // Leading wildcard / subdomain alternation + literal domain
-        // e.g. .+\.bilibili\.com, (.+\.)?reddit\.com, (m|www)\.facebook\.com,
-        // ((music|www)\.)?youtube\.com
         val suffixMatch = SUFFIX_HOST_REGEX.matchEntire(cleaned)
         if (suffixMatch != null) {
           keys += IndexKey.Suffix(suffixMatch.groupValues[1].replace("\\.", ".").lowercase())
           continue
         }
-        // Multi-TLD / single stem (e.g. .+\.amazon\.(com|co\.jp|...), amzn\.(asia|eu|to))
         val stemMatch = STEM_HOST_REGEX.matchEntire(cleaned)
         val stem = stemMatch?.groupValues?.getOrNull(1)?.lowercase()
         if (stem != null && stem != "www" && stem != "m" && SAFE_LABEL_REGEX.matches(stem)) {
           keys += IndexKey.Stem(stem)
           continue
         }
-        // If any branch cannot be indexed safely, abort indexing for the whole matcher
         return emptyList()
       }
       return keys.distinct()
