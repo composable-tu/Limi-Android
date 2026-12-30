@@ -36,6 +36,7 @@ import personal.limi.ui.screen.RuleGroupScreen
 import personal.limi.ui.screen.RuleScreen
 import personal.limi.ui.screen.SettingScreen
 
+private const val MAIN_TABS_ROUTE = "main_tabs"
 private const val RULE_GROUPS_ROUTE = "rule_groups/{sourceId}"
 
 enum class MainScreen(val titleResId: StringResource, val icon: SymbolIcon) {
@@ -61,19 +62,93 @@ internal fun LimiAppContent(
   viewModel: MainViewModel,
   navController: NavHostController,
 ) {
-  val backStackEntry by navController.currentBackStackEntryAsState()
+  val tabNavController = rememberNavController()
+  NavHost(
+    navController = navController,
+    startDestination = MAIN_TABS_ROUTE,
+    modifier = Modifier.fillMaxSize(),
+  ) {
+    composable(
+      route = MAIN_TABS_ROUTE,
+      enterTransition = {
+        slideIntoContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.End,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+      exitTransition = {
+        slideOutOfContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.Start,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+      popEnterTransition = {
+        slideIntoContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.End,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+    ) {
+      MainTabsShell(
+        viewModel = viewModel,
+        tabNavController = tabNavController,
+        onOpenRuleGroups = { sourceId -> navController.navigate("rule_groups/$sourceId") },
+      )
+    }
+
+    composable(
+      route = RULE_GROUPS_ROUTE,
+      arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
+      enterTransition = {
+        slideIntoContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.Start,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+      exitTransition = {
+        slideOutOfContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.End,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+      popEnterTransition = {
+        slideIntoContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.End,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+      popExitTransition = {
+        slideOutOfContainer(
+          towards = AnimatedContentTransitionScope.SlideDirection.End,
+          animationSpec = tween(durationMillis = 280),
+        )
+      },
+    ) { entry ->
+      val sourceId = entry.arguments?.getString("sourceId") ?: IrSource.CLEAR_URLS.id
+      RuleGroupScreen(
+        sourceId = sourceId,
+        viewModel = viewModel,
+        onBack = { navController.popBackStack() },
+      )
+    }
+  }
+}
+
+@Composable
+private fun MainTabsShell(
+  viewModel: MainViewModel,
+  tabNavController: NavHostController,
+  onOpenRuleGroups: (String) -> Unit,
+) {
+  val backStackEntry by tabNavController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: MainScreen.Home.name
-  val currentScreen = MainScreen.entries.firstOrNull { it.name == currentRoute }
+  val currentScreen = MainScreen.entries.firstOrNull { it.name == currentRoute } ?: MainScreen.Home
 
   Scaffold(
-    bottomBar = {
-      if (currentScreen != null) {
-        AppNavBar(currentScreen, navController)
-      }
-    },
+    bottomBar = { AppNavBar(currentScreen, tabNavController) },
   ) { innerPadding ->
     NavHost(
-      navController = navController,
+      navController = tabNavController,
       startDestination = MainScreen.Home.name,
       modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
     ) {
@@ -111,47 +186,11 @@ internal fun LimiAppContent(
               RuleScreen(
                 viewModel = viewModel,
                 titleResId = MainScreen.Rule.titleResId,
-                onOpenRuleGroups = { sourceId -> navController.navigate("rule_groups/$sourceId") },
+                onOpenRuleGroups = onOpenRuleGroups,
               )
             MainScreen.Setting -> SettingScreen(viewModel, MainScreen.Setting.titleResId)
           }
         }
-      }
-
-      composable(
-        route = RULE_GROUPS_ROUTE,
-        arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
-        enterTransition = {
-          slideIntoContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.Start,
-            animationSpec = tween(durationMillis = 280),
-          )
-        },
-        exitTransition = {
-          slideOutOfContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(durationMillis = 280),
-          )
-        },
-        popEnterTransition = {
-          slideIntoContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(durationMillis = 280),
-          )
-        },
-        popExitTransition = {
-          slideOutOfContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(durationMillis = 280),
-          )
-        },
-      ) { entry ->
-        val sourceId = entry.arguments?.getString("sourceId") ?: IrSource.CLEAR_URLS.id
-        RuleGroupScreen(
-          sourceId = sourceId,
-          viewModel = viewModel,
-          onBack = { navController.popBackStack() },
-        )
       }
     }
   }
@@ -178,7 +217,5 @@ fun AppNavBar(currentScreen: MainScreen, navController: NavHostController) {
 }
 
 // 根据路由名称获取屏幕的索引
-private fun getScreenIndex(route: String?): Int {
-  val mainIdx = MainScreen.entries.indexOfFirst { it.name == route }
-  return if (mainIdx >= 0) mainIdx else MainScreen.entries.size
-}
+private fun getScreenIndex(route: String?): Int =
+  MainScreen.entries.indexOfFirst { it.name == route }
