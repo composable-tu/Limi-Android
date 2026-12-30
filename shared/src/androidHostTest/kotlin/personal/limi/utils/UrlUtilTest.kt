@@ -75,4 +75,22 @@ class UrlUtilTest {
     val second = resolveRedirect(first, "https://www.bilibili.com/video/BV1")
     assertEquals("https://www.bilibili.com/video/BV1", second.toString())
   }
+
+  @Test
+  fun queryOnlyLocationResolvesAgainstCurrentPath() {
+    val current = Url("https://b23.tv/video/BV1?p=1")
+    assertEquals(
+      "https://b23.tv/video/BV1?p=2&t=45",
+      resolveRedirect(current, "?p=2&t=45").toString(),
+    )
+  }
+
+  @Test
+  fun fragmentOnlyLocationPreservesCurrentPathAndQuery() {
+    val current = Url("https://b23.tv/video/BV1?p=1")
+    assertEquals(
+      "https://b23.tv/video/BV1?p=1#comments",
+      resolveRedirect(current, "#comments").toString(),
+    )
+  }
 }

@@ -49,4 +49,38 @@ class QueryStrippingTest {
 
     assertEquals("https://example.com/?foo=bar", result.toString())
   }
+
+  @Test
+  fun allowListMatchesSubdomainsWithoutFalsePositiveSuffix() {
+    val subdomainUrl = Url("https://www.googleadservices.com/page?gclid=123")
+    val lookalikeUrl = Url("https://notgoogleadservices.com/page?gclid=123")
+    val stripList = setOf("GCLID")
+    val allowList = setOf("GoogleAdServices.com")
+
+    assertEquals(
+      "https://www.googleadservices.com/page?gclid=123",
+      processQueryStripping(subdomainUrl, stripList, allowList).toString(),
+    )
+    assertEquals(
+      "https://notgoogleadservices.com/page",
+      processQueryStripping(lookalikeUrl, stripList, allowList).toString(),
+    )
+  }
+
+  @Test
+  fun parseRecordsIgnoresDeletedTombstonesAndExplicitNulls() {
+    val body =
+      """{
+            "data": [
+              {"allowList": [" GoogleAdServices.com ", ""], "stripList": null, "last_modified": 100},
+              {"allowList": ["deleted.example"], "stripList": ["keep"], "deleted": true, "last_modified": 200},
+              {"allowList": null, "stripList": ["GCLID", " "], "last_modified": 150}
+            ]
+        }"""
+    val data = parseQueryStrippingRecords(body)
+
+    assertEquals(setOf("gclid"), data.stripList)
+    assertEquals(setOf("googleadservices.com"), data.allowList)
+    assertEquals(200L, data.lastModified)
+  }
 }
