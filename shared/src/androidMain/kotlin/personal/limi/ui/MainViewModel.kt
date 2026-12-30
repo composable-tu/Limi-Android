@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,24 +125,44 @@ class MainViewModel() : ViewModel() {
     viewModelScope.launch(Dispatchers.IO) {
       _isSyncingCloudRules.value = true
       try {
-        if (isFirefoxQueryStrippingRuleEnabled.value) {
-          CloudRuleRepository.syncFirefoxQueryStripping()
+        val syncTasks =
+          buildList<Pair<String, suspend () -> Unit>> {
+            if (isFirefoxQueryStrippingRuleEnabled.value) {
+              add("Firefox" to CloudRuleRepository::syncFirefoxQueryStripping)
+            }
+            if (isBraveCleanUrlsRuleEnabled.value) {
+              add("Brave Clean URLs" to CloudRuleRepository::syncCleanUrls)
+            }
+            if (isBraveDebounceRuleEnabled.value) {
+              add("Brave Debounce" to CloudRuleRepository::syncDebounce)
+            }
+            if (isBraveQueryFilterRuleEnabled.value) {
+              add("Brave Query Filter" to CloudRuleRepository::syncQueryFilter)
+            }
+            if (isClearUrlsRuleEnabled.value) {
+              add("ClearURLs" to CloudRuleRepository::syncClearUrls)
+            }
+          }
+
+        val failures = mutableListOf<Pair<String, Exception>>()
+        for ((name, sync) in syncTasks) {
+          try {
+            sync()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            failures += name to e
+          }
         }
-        if (isBraveCleanUrlsRuleEnabled.value) {
-          CloudRuleRepository.syncCleanUrls()
+
+        if (failures.isNotEmpty()) {
+          _cloudRulesSyncFailed.value = true
+          val nonIoMessages = failures.mapNotNull { (name, err) ->
+            if (err is IOException) null else "$name: ${err.message ?: err::class.simpleName}"
+          }
+          _cloudRulesSyncErrorMessage.value =
+            nonIoMessages.takeIf { it.isNotEmpty() }?.joinToString("\n")
         }
-        if (isBraveDebounceRuleEnabled.value) {
-          CloudRuleRepository.syncDebounce()
-        }
-        if (isBraveQueryFilterRuleEnabled.value) {
-          CloudRuleRepository.syncQueryFilter()
-        }
-        if (isClearUrlsRuleEnabled.value) {
-          CloudRuleRepository.syncClearUrls()
-        }
-      } catch (e: Exception) {
-        _cloudRulesSyncFailed.value = true
-        _cloudRulesSyncErrorMessage.value = if (e is IOException) null else e.message
       } finally {
         _isSyncingCloudRules.value = false
       }
