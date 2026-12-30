@@ -3,13 +3,21 @@ package personal.limi.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import personal.limi.data.model.LimiHistoryEntity
+import personal.limi.ir.LimiIrEngine
+import personal.limi.ir.adapters.UntrackerRuleKeys
+import personal.limi.ir.model.IrRuleGroupInfo
+import personal.limi.ir.model.IrSource
+import personal.limi.ir.model.RuleOverrides
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.CloudRuleRepository
 import personal.limi.logic.rules.cloud.brave.CleanUrlsRuleKeys
@@ -37,8 +45,6 @@ class MainViewModel : ViewModel() {
   val isUTMParamsEnhancedRuleEnabled =
     DataStorePreferences.getBooleanFlow(RuleIds.UTM_PARAMS_ENHANCED, false)
       .asState(viewModelScope, false)
-  val isBilibiliRuleEnabled =
-    DataStorePreferences.getBooleanFlow(RuleIds.BILIBILI, true).asState(viewModelScope, true)
   val isFirefoxQueryStrippingRuleEnabled =
     DataStorePreferences.getBooleanFlow(RuleIds.FIREFOX_QUERY_STRIPPING, false)
       .asState(viewModelScope, false)
@@ -53,6 +59,9 @@ class MainViewModel : ViewModel() {
       .asState(viewModelScope, false)
   val isClearUrlsRuleEnabled =
     DataStorePreferences.getBooleanFlow(RuleIds.CLEAR_URLS, false).asState(viewModelScope, false)
+  val isUntrackerRuleEnabled =
+    DataStorePreferences.getBooleanFlow(RuleIds.UNTRACKER, false).asState(viewModelScope, false)
+
   val cloudRulesVersionTime =
     DataStorePreferences.getLongFlow(
         FirefoxRuleKeys.QUERY_STRIPPING_LAST_MODIFIED,
@@ -83,6 +92,29 @@ class MainViewModel : ViewModel() {
         "",
       )
       .asState(viewModelScope, "")
+  val untrackerVersionHash =
+    DataStorePreferences.getStringFlow(
+        UntrackerRuleKeys.VERSION_HASH,
+        "",
+      )
+      .asState(viewModelScope, "")
+
+  val clearUrlsGroups: StateFlow<List<IrRuleGroupInfo>> =
+    DataStorePreferences.getStringFlow(ClearUrlsRuleKeys.RULES, "")
+      .map { raw -> LimiIrEngine.clearUrlsGroups(raw) }
+      .flowOn(Dispatchers.Default)
+      .asState(viewModelScope, emptyList())
+
+  val untrackerGroups: StateFlow<List<IrRuleGroupInfo>> =
+    DataStorePreferences.getStringFlow(UntrackerRuleKeys.RULES, "")
+      .map { raw -> LimiIrEngine.untrackerGroups(raw) }
+      .flowOn(Dispatchers.Default)
+      .asState(viewModelScope, emptyList())
+
+  val ruleOverrides: StateFlow<RuleOverrides> =
+    DataStorePreferences.getStringFlow(RuleIds.RULE_OVERRIDES, "")
+      .map { raw -> LimiIrEngine.decodeRuleOverrides(raw) }
+      .asState(viewModelScope, RuleOverrides())
 
   private val _isSyncingCloudRules = MutableStateFlow(false)
   val isSyncingCloudRules: StateFlow<Boolean> = _isSyncingCloudRules.asStateFlow()
@@ -99,9 +131,6 @@ class MainViewModel : ViewModel() {
   fun setUTMParamsEnhancedRuleEnabled(bool: Boolean) =
     DataStorePreferences.putBooleanSync(RuleIds.UTM_PARAMS_ENHANCED, bool)
 
-  fun setBilibiliRuleEnabled(bool: Boolean) =
-    DataStorePreferences.putBooleanSync(RuleIds.BILIBILI, bool)
-
   fun setFirefoxQueryStrippingRuleEnabled(bool: Boolean) =
     DataStorePreferences.putBooleanSync(RuleIds.FIREFOX_QUERY_STRIPPING, bool)
 
@@ -116,6 +145,43 @@ class MainViewModel : ViewModel() {
 
   fun setClearUrlsRuleEnabled(bool: Boolean) =
     DataStorePreferences.putBooleanSync(RuleIds.CLEAR_URLS, bool)
+
+  fun setUntrackerRuleEnabled(bool: Boolean) =
+    DataStorePreferences.putBooleanSync(RuleIds.UNTRACKER, bool)
+
+  fun setRuleGroupEnabled(group: IrRuleGroupInfo, enabled: Boolean) {
+    if (!group.supported) return
+    val updated =
+      ruleOverrides.value.withGroupEnabled(
+        sourceId = group.sourceId,
+        groupKey = group.groupKey,
+        defaultEnabled = group.defaultEnabled,
+        enabled = enabled,
+      )
+    persistRuleOverrides(updated)
+  }
+
+  fun setAllRuleGroupsEnabled(sourceId: String, enabled: Boolean) {
+    val groups =
+      when (sourceId) {
+        IrSource.CLEAR_URLS.id -> clearUrlsGroups.value
+        IrSource.UNTRACKER.id -> untrackerGroups.value
+        else -> emptyList()
+      }
+    if (groups.isEmpty()) return
+    persistRuleOverrides(ruleOverrides.value.setAllGroupsForSource(groups, enabled))
+  }
+
+  fun resetRuleGroups(sourceId: String) {
+    persistRuleOverrides(ruleOverrides.value.resetSource(sourceId))
+  }
+
+  private fun persistRuleOverrides(overrides: RuleOverrides) {
+    DataStorePreferences.putStringSync(
+      RuleIds.RULE_OVERRIDES,
+      LimiIrEngine.encodeRuleOverrides(overrides),
+    )
+  }
 
   fun syncCloudRules() {
     if (_isSyncingCloudRules.value) return
@@ -138,6 +204,9 @@ class MainViewModel : ViewModel() {
             }
             if (isClearUrlsRuleEnabled.value) {
               add("ClearURLs" to CloudRuleRepository::syncClearUrls)
+            }
+            if (isUntrackerRuleEnabled.value) {
+              add("Untracker" to CloudRuleRepository::syncUntracker)
             }
           }
 
@@ -179,11 +248,17 @@ class MainViewModel : ViewModel() {
     DataStorePreferences.getBooleanFlow(SettingIds.USE_INTENT_FILTER, false)
       .asState(viewModelScope, false)
 
+  val githubToken =
+    DataStorePreferences.getStringFlow(SettingIds.GITHUB_TOKEN, "").asState(viewModelScope, "")
+
   fun setIncognitoModeEnabled(bool: Boolean) =
     DataStorePreferences.putBooleanSync(SettingIds.INCOGNITO_MODE, bool)
 
   fun setUsedIntentFilter(bool: Boolean) =
     DataStorePreferences.putBooleanSync(SettingIds.USE_INTENT_FILTER, bool)
+
+  fun setGitHubToken(token: String) =
+    DataStorePreferences.putStringSync(SettingIds.GITHUB_TOKEN, token.trim())
 
   fun startSharePanel(platformActions: LimiPlatformActions) {
     platformActions.openSharePanel()

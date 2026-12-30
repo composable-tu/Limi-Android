@@ -33,8 +33,6 @@ import dev.darkokoa.pangu.Pangu
 import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
 import limi.shared.generated.resources.Res
-import limi.shared.generated.resources.bilibili_rule
-import limi.shared.generated.resources.bilibili_rule_desc
 import limi.shared.generated.resources.brave_clean_urls_rule
 import limi.shared.generated.resources.brave_debounce_rule
 import limi.shared.generated.resources.brave_query_filter_rule
@@ -43,19 +41,21 @@ import limi.shared.generated.resources.cloud_rules_group
 import limi.shared.generated.resources.cloud_rules_not_synced
 import limi.shared.generated.resources.cloud_rules_version
 import limi.shared.generated.resources.confirm
-import limi.shared.generated.resources.exceptional_rules_group
 import limi.shared.generated.resources.firefox_query_stripping_rule
 import limi.shared.generated.resources.local_rules_group
 import limi.shared.generated.resources.rule
+import limi.shared.generated.resources.rule_groups_enabled_summary
 import limi.shared.generated.resources.sync_rules_failed_message
 import limi.shared.generated.resources.sync_rules_failed_title
 import limi.shared.generated.resources.unknown
+import limi.shared.generated.resources.untracker_rule
 import limi.shared.generated.resources.utm_enhanced_rule
 import limi.shared.generated.resources.utm_enhanced_rule_desc
 import limi.shared.generated.resources.utm_rule
 import limi.shared.generated.resources.utm_rule_desc
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import personal.limi.ir.model.IrSource
 import personal.limi.platform.PlatformDateTimeFormatter
 import personal.limi.ui.MainViewModel
 import personal.limi.ui.components.preference.preferenceLazyGroup
@@ -66,6 +66,7 @@ import personal.limi.ui.components.preference.switch
 fun RuleScreen(
   viewModel: MainViewModel = viewModel { MainViewModel() },
   titleResId: StringResource = Res.string.rule,
+  onOpenRuleGroups: (String) -> Unit = {},
 ) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
@@ -92,18 +93,7 @@ fun RuleScreen(
         onCheckedChange = { bool -> viewModel.setUTMParamsEnhancedRuleEnabled(bool) },
       ),
     )
-  val bilibiliRuleTitle = stringResource(Res.string.bilibili_rule)
-  val bilibiliRuleDesc = stringResource(Res.string.bilibili_rule_desc)
-  val bilibiliRuleEnabled by viewModel.isBilibiliRuleEnabled.collectAsState()
-  val exceptionalRulesList =
-    listOf(
-      SwitchPreferenceItem(
-        title = bilibiliRuleTitle,
-        summary = bilibiliRuleDesc,
-        checked = bilibiliRuleEnabled,
-        onCheckedChange = { bool -> viewModel.setBilibiliRuleEnabled(bool) },
-      ),
-    )
+
   val isSyncing by viewModel.isSyncingCloudRules.collectAsState()
   val cloudRulesSyncFailed by viewModel.cloudRulesSyncFailed.collectAsState()
   val cloudRulesSyncErrorMessage by viewModel.cloudRulesSyncErrorMessage.collectAsState()
@@ -113,13 +103,29 @@ fun RuleScreen(
   val braveDebounceEnabled by viewModel.isBraveDebounceRuleEnabled.collectAsState()
   val braveQueryFilterEnabled by viewModel.isBraveQueryFilterRuleEnabled.collectAsState()
   val clearUrlsEnabled by viewModel.isClearUrlsRuleEnabled.collectAsState()
+  val untrackerEnabled by viewModel.isUntrackerRuleEnabled.collectAsState()
+
   val cloudRulesVersionTime by viewModel.cloudRulesVersionTime.collectAsState()
   val braveCleanUrlsVersionHash by viewModel.braveCleanUrlsVersionHash.collectAsState()
   val braveDebounceVersionHash by viewModel.braveDebounceVersionHash.collectAsState()
   val braveQueryFilterVersionHash by viewModel.braveQueryFilterVersionHash.collectAsState()
   val clearUrlsVersionHash by viewModel.clearUrlsVersionHash.collectAsState()
+  val untrackerVersionHash by viewModel.untrackerVersionHash.collectAsState()
+
+  val clearUrlsGroups by viewModel.clearUrlsGroups.collectAsState()
+  val untrackerGroups by viewModel.untrackerGroups.collectAsState()
+  val ruleOverrides by viewModel.ruleOverrides.collectAsState()
 
   val unknownText = stringResource(Res.string.unknown)
+
+  val clearUrlsSupported = clearUrlsGroups.filter { it.supported }
+  val clearUrlsEnabledGroupCount = clearUrlsSupported.count {
+    ruleOverrides.isGroupEnabled(it.sourceId, it.groupKey, it.defaultEnabled)
+  }
+  val untrackerSupported = untrackerGroups.filter { it.supported }
+  val untrackerEnabledGroupCount = untrackerSupported.count {
+    ruleOverrides.isGroupEnabled(it.sourceId, it.groupKey, it.defaultEnabled)
+  }
 
   val cloudRuleSpecs =
     listOf(
@@ -145,9 +151,7 @@ fun RuleScreen(
         versionSummary =
           braveCleanUrlsVersionHash
             .takeIf { it.isNotBlank() }
-            ?.let {
-              stringResource(Res.string.cloud_rules_version, it.take(8))
-            },
+            ?.let { stringResource(Res.string.cloud_rules_version, it.take(8)) },
         onCheckedChange = { bool -> viewModel.setBraveCleanUrlsRuleEnabled(bool) },
       ),
       CloudRuleSpec(
@@ -156,9 +160,7 @@ fun RuleScreen(
         versionSummary =
           braveQueryFilterVersionHash
             .takeIf { it.isNotBlank() }
-            ?.let {
-              stringResource(Res.string.cloud_rules_version, it.take(8))
-            },
+            ?.let { stringResource(Res.string.cloud_rules_version, it.take(8)) },
         onCheckedChange = { bool -> viewModel.setBraveQueryFilterRuleEnabled(bool) },
       ),
       CloudRuleSpec(
@@ -167,9 +169,7 @@ fun RuleScreen(
         versionSummary =
           braveDebounceVersionHash
             .takeIf { it.isNotBlank() }
-            ?.let {
-              stringResource(Res.string.cloud_rules_version, it.take(8))
-            },
+            ?.let { stringResource(Res.string.cloud_rules_version, it.take(8)) },
         onCheckedChange = { bool -> viewModel.setBraveDebounceRuleEnabled(bool) },
       ),
       CloudRuleSpec(
@@ -178,10 +178,55 @@ fun RuleScreen(
         versionSummary =
           clearUrlsVersionHash
             .takeIf { it.isNotBlank() }
-            ?.let {
-              stringResource(Res.string.cloud_rules_version, it.take(8))
+            ?.let { hash ->
+              val base = stringResource(Res.string.cloud_rules_version, hash.take(8))
+              if (clearUrlsSupported.isNotEmpty()) {
+                val groupPart =
+                  stringResource(
+                    Res.string.rule_groups_enabled_summary,
+                    clearUrlsEnabledGroupCount,
+                    clearUrlsSupported.size,
+                  )
+                "$base · $groupPart"
+              } else {
+                base
+              }
             },
         onCheckedChange = { bool -> viewModel.setClearUrlsRuleEnabled(bool) },
+        onClick =
+          if (clearUrlsGroups.isNotEmpty()) {
+            { onOpenRuleGroups(IrSource.CLEAR_URLS.id) }
+          } else {
+            null
+          },
+      ),
+      CloudRuleSpec(
+        titleResId = Res.string.untracker_rule,
+        enabled = untrackerEnabled,
+        versionSummary =
+          untrackerVersionHash
+            .takeIf { it.isNotBlank() }
+            ?.let { hash ->
+              val base = stringResource(Res.string.cloud_rules_version, hash.take(8))
+              if (untrackerSupported.isNotEmpty()) {
+                val groupPart =
+                  stringResource(
+                    Res.string.rule_groups_enabled_summary,
+                    untrackerEnabledGroupCount,
+                    untrackerSupported.size,
+                  )
+                "$base · $groupPart"
+              } else {
+                base
+              }
+            },
+        onCheckedChange = { bool -> viewModel.setUntrackerRuleEnabled(bool) },
+        onClick =
+          if (untrackerGroups.isNotEmpty()) {
+            { onOpenRuleGroups(IrSource.UNTRACKER.id) }
+          } else {
+            null
+          },
       ),
     )
   val cloudRulesEnabled = cloudRuleSpecs.any { it.enabled }
@@ -191,6 +236,7 @@ fun RuleScreen(
       summary = spec.versionSummary ?: stringResource(Res.string.cloud_rules_not_synced),
       checked = spec.enabled,
       onCheckedChange = spec.onCheckedChange,
+      onClick = spec.onClick,
     )
   }
 
@@ -222,7 +268,6 @@ fun RuleScreen(
   ) { innerPadding ->
     val localRulesGroupTitle = stringResource(Res.string.local_rules_group)
     val cloudRulesGroupTitle = stringResource(Res.string.cloud_rules_group)
-    val exceptionalRulesGroupTitle = stringResource(Res.string.exceptional_rules_group)
     LazyColumn(
       state = listState,
       modifier =
@@ -250,16 +295,7 @@ fun RuleScreen(
             summary = item.summary,
             checked = item.checked,
             onCheckedChange = item.onCheckedChange,
-          )
-        }
-      }
-      preferenceLazyGroup(exceptionalRulesGroupTitle) {
-        exceptionalRulesList.forEach { item ->
-          switch(
-            title = item.title,
-            summary = item.summary,
-            checked = item.checked,
-            onCheckedChange = item.onCheckedChange,
+            onClick = item.onClick,
           )
         }
       }
@@ -296,6 +332,7 @@ data class SwitchPreferenceItem(
   val summary: String? = null,
   val checked: Boolean,
   val onCheckedChange: (Boolean) -> Unit,
+  val onClick: (() -> Unit)? = null,
 )
 
 data class CloudRuleSpec(
@@ -303,4 +340,5 @@ data class CloudRuleSpec(
   val enabled: Boolean,
   val versionSummary: String?,
   val onCheckedChange: (Boolean) -> Unit,
+  val onClick: (() -> Unit)? = null,
 )

@@ -64,11 +64,16 @@ private fun positionFor(index: Int, size: Int): ItemPosition =
 
 /** 懒加载分组 DSL 作用域。 */
 class PreferenceLazyScope {
-  internal val items = mutableListOf<@Composable LazyItemScope.(Shape) -> Unit>()
+  internal data class Entry(
+    val key: Any?,
+    val content: @Composable LazyItemScope.(Shape) -> Unit,
+  )
+
+  internal val items = mutableListOf<Entry>()
 
   /** 添加一个分组项，[content] 的 shape 参数由分组位置自动计算。 */
-  fun item(content: @Composable LazyItemScope.(Shape) -> Unit) {
-    items.add(content)
+  fun item(key: Any? = null, content: @Composable LazyItemScope.(Shape) -> Unit) {
+    items.add(Entry(key = key, content = content))
   }
 }
 
@@ -106,10 +111,11 @@ fun LazyListScope.preferenceLazyGroup(
     }
   }
 
-  scope.items.forEachIndexed { index, itemContent ->
-    item {
+  scope.items.forEachIndexed { index, entry ->
+    item(key = entry.key) {
+      val itemScope = this
       Box(modifier = Modifier.padding(horizontal = GroupHorizontalPadding)) {
-        itemContent(getShapeForPosition(positionFor(index, size)))
+        entry.content(itemScope, getShapeForPosition(positionFor(index, size)))
       }
     }
     if (index < size - 1) {

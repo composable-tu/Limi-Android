@@ -15,10 +15,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
 import dev.vicart.compose.material.symbols.SymbolIcon
@@ -28,9 +30,13 @@ import limi.shared.generated.resources.rule
 import limi.shared.generated.resources.setting
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import personal.limi.ir.model.IrSource
 import personal.limi.ui.screen.HomeScreen
+import personal.limi.ui.screen.RuleGroupScreen
 import personal.limi.ui.screen.RuleScreen
 import personal.limi.ui.screen.SettingScreen
+
+private const val RULE_GROUPS_ROUTE = "rule_groups/{sourceId}"
 
 enum class MainScreen(val titleResId: StringResource, val icon: SymbolIcon) {
   Home(
@@ -57,10 +63,14 @@ internal fun LimiAppContent(
 ) {
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: MainScreen.Home.name
-  val currentScreen = MainScreen.valueOf(currentRoute)
+  val currentScreen = MainScreen.entries.firstOrNull { it.name == currentRoute }
 
   Scaffold(
-    bottomBar = { AppNavBar(currentScreen, navController) },
+    bottomBar = {
+      if (currentScreen != null) {
+        AppNavBar(currentScreen, navController)
+      }
+    },
   ) { innerPadding ->
     NavHost(
       navController = navController,
@@ -97,10 +107,51 @@ internal fun LimiAppContent(
         ) {
           when (screen) {
             MainScreen.Home -> HomeScreen(viewModel)
-            MainScreen.Rule -> RuleScreen(viewModel, MainScreen.Rule.titleResId)
+            MainScreen.Rule ->
+              RuleScreen(
+                viewModel = viewModel,
+                titleResId = MainScreen.Rule.titleResId,
+                onOpenRuleGroups = { sourceId -> navController.navigate("rule_groups/$sourceId") },
+              )
             MainScreen.Setting -> SettingScreen(viewModel, MainScreen.Setting.titleResId)
           }
         }
+      }
+
+      composable(
+        route = RULE_GROUPS_ROUTE,
+        arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
+        enterTransition = {
+          slideIntoContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+            animationSpec = tween(durationMillis = 280),
+          )
+        },
+        exitTransition = {
+          slideOutOfContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.End,
+            animationSpec = tween(durationMillis = 280),
+          )
+        },
+        popEnterTransition = {
+          slideIntoContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.End,
+            animationSpec = tween(durationMillis = 280),
+          )
+        },
+        popExitTransition = {
+          slideOutOfContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.End,
+            animationSpec = tween(durationMillis = 280),
+          )
+        },
+      ) { entry ->
+        val sourceId = entry.arguments?.getString("sourceId") ?: IrSource.CLEAR_URLS.id
+        RuleGroupScreen(
+          sourceId = sourceId,
+          viewModel = viewModel,
+          onBack = { navController.popBackStack() },
+        )
       }
     }
   }
@@ -127,5 +178,7 @@ fun AppNavBar(currentScreen: MainScreen, navController: NavHostController) {
 }
 
 // 根据路由名称获取屏幕的索引
-private fun getScreenIndex(route: String?): Int =
-  MainScreen.entries.indexOfFirst { it.name == route }
+private fun getScreenIndex(route: String?): Int {
+  val mainIdx = MainScreen.entries.indexOfFirst { it.name == route }
+  return if (mainIdx >= 0) mainIdx else MainScreen.entries.size
+}
