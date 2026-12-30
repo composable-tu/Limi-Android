@@ -1,6 +1,5 @@
 package personal.limi.ui.share_panel
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -27,12 +26,12 @@ import personal.limi.ui.screen.SettingIds
 import personal.limi.utils.DatabaseHolder
 import personal.limi.utils.datastore.DataStorePreferences
 import personal.limi.utils.extractUrlList
+import personal.limi.utils.replaceExtractedUrls
 import personal.limi.utils.room.LimiHistoryDao
 import personal.limi.utils.scanQRCodeFromImageUri
 import personal.limi.utils.textCopyThenPost
 import personal.limi.utils.textShare
 
-@SuppressLint("MutableCollectionMutableState")
 class SharePanelViewModel : ViewModel() {
   var isProcessing by mutableStateOf(false)
     private set
@@ -40,7 +39,7 @@ class SharePanelViewModel : ViewModel() {
   var processedText by mutableStateOf<String?>(null)
     private set
 
-  var processedUrlList by mutableStateOf<MutableList<String>>(mutableListOf())
+  var processedUrlList by mutableStateOf<List<String>>(emptyList())
     private set
 
   var originalText by mutableStateOf<String?>("")
@@ -137,7 +136,7 @@ class SharePanelViewModel : ViewModel() {
     }
 
     processedText = ""
-    processedUrlList = mutableListOf()
+    processedUrlList = emptyList()
     isProcessing = true
     isEmpty = false
     isError = false
@@ -171,13 +170,8 @@ class SharePanelViewModel : ViewModel() {
 
           val processedUrls = awaitAll(*tasks.toTypedArray()).toMap()
 
-          var resultText = text
-          if (processedUrls.isNotEmpty())
-            processedUrls.forEach { (originalUrl, processedUrl) ->
-              resultText = resultText?.replace(originalUrl, processedUrl)
-              processedUrlList += processedUrl
-            }
-          processedText = resultText
+          processedText = replaceExtractedUrls(text, processedUrls)
+          processedUrlList = processedUrls.values.toList()
           val isIncognitoModeEnabled =
             DataStorePreferences.getBoolean(SettingIds.INCOGNITO_MODE, false)
           if (

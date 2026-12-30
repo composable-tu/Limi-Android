@@ -7,6 +7,8 @@ private const val URL_PATTERN =
 
 private val regex = Regex(URL_PATTERN)
 
+private val TRAILING_PUNCTUATION = charArrayOf('.', ':')
+
 /**
  * 提取文本中的链接
  *
@@ -19,36 +21,98 @@ fun extractUrlList(
   validateUrls: Boolean = true,
   truncateNonAscii: Boolean = false,
 ): List<String> {
-  // 预先将非 ASCII 字符替换为空格
-  var preProcessedText =
-    if (truncateNonAscii)
-      text
-        .map { char ->
-          if (char.isAscii()) char else ' '
-        }
-        .joinToString("")
-    else text
-
-  // 将常见的非URL字符替换为空格
-  preProcessedText =
-    preProcessedText
-      .map { char ->
-        if (char in listOf('<', '>', '(', ')', '[', ']', '{', '}')) ' ' else char
-      }
-      .joinToString("")
-
-  var extractedLinks =
-    regex
-      .findAll(preProcessedText)
-      .map { it.value.trim() } // 提取匹配到的值并去除可能的空白
-      .filter { it.isNotEmpty() }
-      .toList()
-
-  extractedLinks = extractedLinks.map(::removeTrailingDotFromHost)
-
-  if (validateUrls) extractedLinks = extractedLinks.filter(::isValidUrl)
-  return extractedLinks.distinct() // 确保截断后相同的链接只出现一次
+  return findUrlMatches(text, validateUrls, truncateNonAscii)
+    .map { it.url }
+    .distinct() // 确保截断后相同的链接只出现一次
 }
+
+/**
+ * 在单次扫描中按提取出的原始位置将文本中的链接替换为目标链接，避免短链接作为长链接前缀时发生误替换或链式二次替换。
+ *
+ * @param text 待处理的原始文本
+ * @param replacements 规范化链接到清洗后链接的映射
+ * @param validateUrls 是否验证链接
+ * @param truncateNonAscii 是否截断非 ASCII 字符
+ */
+fun replaceExtractedUrls(
+  text: String,
+  replacements: Map<String, String>,
+  validateUrls: Boolean = true,
+  truncateNonAscii: Boolean = false,
+): String {
+  if (text.isEmpty() || replacements.isEmpty()) return text
+  val matches = findUrlMatches(text, validateUrls, truncateNonAscii)
+  if (matches.isEmpty()) return text
+
+  val result = StringBuilder(text.length)
+  var cursor = 0
+  for (match in matches) {
+    if (match.start < cursor) continue
+    val replacement = replacements[match.url] ?: continue
+    result.append(text, cursor, match.start)
+    result.append(replacement)
+    cursor = match.endExclusive
+  }
+  if (cursor == 0) return text
+  result.append(text, cursor, text.length)
+  return result.toString()
+}
+
+private data class ExtractedUrlMatch(
+  val url: String,
+  val start: Int,
+  val endExclusive: Int,
+)
+
+private fun findUrlMatches(
+  text: String,
+  validateUrls: Boolean,
+  truncateNonAscii: Boolean,
+): List<ExtractedUrlMatch> {
+  // 预先将非 ASCII 字符与常见非 URL 包裹字符 1:1 替换为空格，保持与原文字符索引完全一致
+  val preProcessedText =
+    buildString(text.length) {
+      for (char in text) {
+        val masked =
+          when {
+            truncateNonAscii && !char.isAscii() -> ' '
+            char in NON_URL_DELIMITER_CHARS -> ' '
+            else -> char
+          }
+        append(masked)
+      }
+    }
+
+  val results = mutableListOf<ExtractedUrlMatch>()
+  for (match in regex.findAll(preProcessedText)) {
+    var start = match.range.first
+    var endExclusive = match.range.last + 1
+
+    while (start < endExclusive && text[start].isWhitespace()) start++
+    while (endExclusive > start && text[endExclusive - 1].isWhitespace()) endExclusive--
+
+    // 剥离句末英文标点（.、...、:）以及无查询内容的末尾孤立 ?
+    while (endExclusive > start) {
+      val last = text[endExclusive - 1]
+      if (last in TRAILING_PUNCTUATION) {
+        endExclusive--
+      } else if (last == '?' && text.indexOf('?', start) == endExclusive - 1) {
+        endExclusive--
+      } else {
+        break
+      }
+    }
+
+    if (start >= endExclusive) continue
+    val normalized = removeTrailingDotFromHost(text.substring(start, endExclusive))
+    if (normalized.isEmpty()) continue
+    if (validateUrls && !isValidUrl(normalized)) continue
+    results += ExtractedUrlMatch(url = normalized, start = start, endExclusive = endExclusive)
+  }
+  return results
+}
+
+private val NON_URL_DELIMITER_CHARS = setOf('<', '>', '(', ')', '[', ']', '{', '}')
 
 /** 验证URL是否能被正确解析 */
 private fun isValidUrl(url: String): Boolean {
@@ -84,9 +148,9 @@ private fun removeTrailingDotFromHost(url: String): String {
     val parsedUrl = Url(formattedUrl)
     val host = parsedUrl.host
 
-    // 如果主机名以点结尾，则移除它
+    // 如果主机名以点结尾，则移除所有尾部点
     if (host.endsWith(".")) {
-      val cleanedHost = host.dropLast(1)
+      val cleanedHost = host.trimEnd('.')
       // 重新构建URL，替换清理后的主机名
       url.replaceFirst(host, cleanedHost)
     } else url
