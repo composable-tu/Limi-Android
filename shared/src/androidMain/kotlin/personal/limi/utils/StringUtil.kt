@@ -50,6 +50,6 @@ fun Context.textShare(textShared: String) {
     !DataStorePreferences.getBooleanSync(SettingIds.USE_INTENT_FILTER, false)
 
   this.startActivity(
-    if (withAndroidSharesheet) Intent.createChooser(sendIntent, null) else sendIntent
+    if (withAndroidSharesheet) Intent.createChooser(sendIntent, null) else sendIntent,
   )
 }

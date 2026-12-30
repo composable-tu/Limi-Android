@@ -209,7 +209,7 @@ class SharePanelViewModel : ViewModel() {
         LimiHistoryEntity(
           originUrl = originUrl,
           processedUrl = processedUrl,
-        )
+        ),
       )
     }
   }

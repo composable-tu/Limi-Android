@@ -18,8 +18,8 @@ class ClearUrlsTest {
             ClearUrlsProvider(
               urlPattern = ".*",
               rules = listOf("(?:%3F)?utm(?:_[a-z_]*)?", "gclid", "yclid"),
-            )
-        )
+            ),
+        ),
     )
 
   @Test
@@ -44,8 +44,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = "^https?:\\/\\/(?:[a-z0-9-]+\\.)*?amazon(?:\\.com)?",
                 rules = listOf("ref", "tag", "p[fd]_rd_[a-z]*"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://www.amazon.com/dp/1?ref=a&tag=b&pf_rd_p=1&pf_rd_r=2&keep=1")
     assertEquals("https://www.amazon.com/dp/1?keep=1", processClearUrls(url, catalog).toString())
@@ -61,8 +61,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = "^https?:\\/\\/(?:[a-z0-9-]+\\.)*?amazon(?:\\.com)?",
                 rules = listOf("ref"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://example.com/?ref=1")
     assertEquals("https://example.com/?ref=1", processClearUrls(url, catalog).toString())
@@ -79,8 +79,8 @@ class ClearUrlsTest {
                 urlPattern = ".*",
                 rules = listOf("foo"),
                 exceptions = listOf("^https?://example\\.com/no"),
-              )
-          )
+              ),
+          ),
       )
     val excluded = Url("https://example.com/no?foo=1")
     assertEquals("https://example.com/no?foo=1", processClearUrls(excluded, catalog).toString())
@@ -98,8 +98,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 rawRules = listOf("/ref=[^/|?]*"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://example.com/path/ref=abc?keep=1")
     assertEquals("https://example.com/path?keep=1", processClearUrls(url, catalog).toString())
@@ -115,8 +115,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://redirect\\.com\\/go\\?url=([^&]+)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://redirect.com/go?url=https%3A%2F%2Fexample.com%2Fpath")
     assertEquals("https://example.com/path", processClearUrls(url, catalog).toString())
@@ -132,8 +132,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=example.com")
     assertEquals("http://example.com", processClearUrls(url, catalog).toString())
@@ -149,8 +149,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=https%253A%252F%252Fexample.com")
     assertEquals("https://example.com", processClearUrls(url, catalog).toString())
@@ -166,8 +166,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=HTTPS%3A%2F%2FExample.com")
     assertEquals("https://Example.com", processClearUrls(url, catalog).toString())
@@ -183,8 +183,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=mailto%3Auser%40example.com")
     assertEquals("mailto:user@example.com", processClearUrls(url, catalog).toString())
@@ -200,8 +200,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=%2F%2Fexample.com%2Fpath")
     assertEquals("https://example.com/path", processClearUrls(url, catalog).toString())
@@ -217,8 +217,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 redirections = listOf("^https?://r\\.com\\?to=(.*)"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://r.com?to=e%2578ample.com")
     assertEquals("http://example.com", processClearUrls(url, catalog).toString())
@@ -240,7 +240,7 @@ class ClearUrlsTest {
                 urlPattern = ".*",
                 rules = listOf("utm_(?:source|medium|campaign)"),
               ),
-          )
+          ),
       )
     val url = Url("https://go.com?url=https%3A%2F%2Fexample.com%3Futm_source%3Dx%26keep%3D1")
     assertEquals("https://example.com?keep=1", processClearUrls(url, catalog).toString())
@@ -250,7 +250,7 @@ class ClearUrlsTest {
   fun removeFragmentParams() {
     val catalog =
       ClearUrlsCatalog(
-        providers = mapOf("g" to ClearUrlsProvider(urlPattern = ".*", rules = listOf("ref")))
+        providers = mapOf("g" to ClearUrlsProvider(urlPattern = ".*", rules = listOf("ref"))),
       )
     val url = Url("https://example.com/page#ref=1&keep=2")
     assertEquals("https://example.com/page#keep=2", processClearUrls(url, catalog).toString())
@@ -267,8 +267,8 @@ class ClearUrlsTest {
                 urlPattern = ".*",
                 completeProvider = true,
                 rules = listOf("ref"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://example.com/?ref=1")
     assertEquals("https://example.com/?ref=1", processClearUrls(url, catalog).toString())
@@ -284,8 +284,8 @@ class ClearUrlsTest {
               ClearUrlsProvider(
                 urlPattern = ".*",
                 rules = listOf("[invalid", "ref"),
-              )
-          )
+              ),
+          ),
       )
     val url = Url("https://example.com/?ref=1&keep=2")
     assertEquals("https://example.com/?keep=2", processClearUrls(url, catalog).toString())
@@ -330,7 +330,7 @@ class ClearUrlsTest {
   fun referralMarketingParamsRemovedByDefault() {
     val catalog =
       parseClearUrls(
-        """{"providers":{"globalRules":{"urlPattern":".*","referralMarketing":["(?:%3F)?ref_?"]}}}"""
+        """{"providers":{"globalRules":{"urlPattern":".*","referralMarketing":["(?:%3F)?ref_?"]}}}""",
       )
     val url = Url("https://example.com/?ref=abc&keep=1")
     assertEquals("https://example.com/?keep=1", processClearUrls(url, catalog).toString())

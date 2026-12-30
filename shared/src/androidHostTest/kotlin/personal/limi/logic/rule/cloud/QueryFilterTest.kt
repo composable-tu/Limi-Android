@@ -14,7 +14,7 @@ class QueryFilterTest {
         BraveQueryRule(
           include = listOf("*://*/*"),
           params = listOf("fbclid", "gclid"),
-        )
+        ),
       )
     val url = Url("https://example.com/?fbclid=1&gclid=2&keep=1")
     assertEquals("https://example.com/?keep=1", processQueryFilter(url, rules).toString())

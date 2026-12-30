@@ -133,7 +133,7 @@ fun HistoryDetailScreen(
             top = innerPadding.calculateTopPadding(),
           )
           .verticalScroll(listState)
-          .padding(horizontal = 16.dp)
+          .padding(horizontal = 16.dp),
     ) {
       Spacer(modifier = Modifier.height(16.dp))
 
