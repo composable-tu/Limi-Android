@@ -1,6 +1,5 @@
 package personal.limi.ui.screen.oss
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mikepenz.aboutlibraries.Libs
@@ -43,7 +41,7 @@ import limi.shared.generated.resources.back
 import limi.shared.generated.resources.open_source_license
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.stringResource
-import personal.limi.ui.OSSLicenseActivity
+import personal.limi.platform.LocalPlatformActions
 import personal.limi.ui.components.oss.LicenseItem
 import personal.limi.ui.components.oss.ossLazyGroup
 
@@ -65,7 +63,7 @@ fun OSSLicenseMenu(onBack: () -> Unit) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
   val layoutDirection = LocalLayoutDirection.current
-  val context = LocalContext.current
+  val platformActions = LocalPlatformActions.current
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
@@ -113,12 +111,7 @@ fun OSSLicenseMenu(onBack: () -> Unit) {
                 library = library,
                 onClick = {
                   if (library.licenses.isNotEmpty() || library.website != null) {
-                    val intent =
-                      Intent(context, OSSLicenseActivity::class.java).apply {
-                        putExtra("library", library.uniqueId)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                      }
-                    context.startActivity(intent)
+                    platformActions.openOssLicenseDetail(library.uniqueId)
                   }
                 },
               )

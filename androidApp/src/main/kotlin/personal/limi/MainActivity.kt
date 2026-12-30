@@ -10,16 +10,16 @@ import personal.limi.theme.LimiTheme
 import personal.limi.ui.LimiApp
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
-        super.onCreate(savedInstanceState)
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
 
-        setContent { LimiTheme(content = ::LimiApp) }
-    }
+    setContent { LimiTheme { LimiApp() } }
+  }
 }
 
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    LimiApp()
+  LimiTheme { LimiApp() }
 }

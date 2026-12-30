@@ -38,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +51,7 @@ import limi.shared.generated.resources.back
 import limi.shared.generated.resources.open_source_license
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.stringResource
-import personal.limi.utils.openUrl
+import personal.limi.platform.LocalPlatformActions
 
 @OptIn(
   ExperimentalMaterial3Api::class,
@@ -77,7 +76,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
   val layoutDirection = LocalLayoutDirection.current
-  val context = LocalContext.current
+  val platformActions = LocalPlatformActions.current
 
   if (libraries != null && library == null) {
     // 数据已加载完成但仍未找到对应库，延迟退出避免在 composition 期间直接 finish
@@ -144,7 +143,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 ),
               border = BorderStroke(0.dp, MaterialTheme.colorScheme.secondaryContainer),
               onClick = {
-                if (url.isNotEmpty()) context.openUrl(url)
+                if (url.isNotEmpty()) platformActions.openUrl(url)
               },
             ) {
               Row(
@@ -181,7 +180,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 ),
               border = BorderStroke(0.dp, MaterialTheme.colorScheme.secondaryContainer),
               onClick = {
-                if (url.isNotEmpty()) context.openUrl(url)
+                if (url.isNotEmpty()) platformActions.openUrl(url)
               },
             ) {
               Row(

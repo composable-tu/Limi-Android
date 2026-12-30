@@ -16,13 +16,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +28,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -153,20 +150,11 @@ fun PreferenceLazyScope.input(
           )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        OutlinedTextField(
+        TextField(
           state = textFieldState,
           placeholder = { Text(placeholder) },
-          labelPosition = TextFieldLabelPosition.Inside(),
-          shape = OutlinedTextFieldDefaults.roundedShape,
           modifier = Modifier.weight(0.6f).fillMaxWidth(),
           lineLimits = TextFieldLineLimits.SingleLine,
-          colors =
-            OutlinedTextFieldDefaults.tonalColors()
-              .copy(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-              ),
         )
       }
     }

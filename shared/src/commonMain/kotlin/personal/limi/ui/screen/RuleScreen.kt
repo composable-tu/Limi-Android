@@ -26,18 +26,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.darkokoa.pangu.Pangu
 import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.bilibili_rule
 import limi.shared.generated.resources.bilibili_rule_desc
@@ -62,6 +56,7 @@ import limi.shared.generated.resources.utm_rule
 import limi.shared.generated.resources.utm_rule_desc
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import personal.limi.platform.PlatformDateTimeFormatter
 import personal.limi.ui.MainViewModel
 import personal.limi.ui.components.preference.preferenceLazyGroup
 import personal.limi.ui.components.preference.switch
@@ -124,7 +119,6 @@ fun RuleScreen(
   val braveQueryFilterVersionHash by viewModel.braveQueryFilterVersionHash.collectAsState()
   val clearUrlsVersionHash by viewModel.clearUrlsVersionHash.collectAsState()
 
-  val locale = LocalConfiguration.current.locales[0]
   val unknownText = stringResource(Res.string.unknown)
 
   val cloudRuleSpecs =
@@ -136,7 +130,9 @@ fun RuleScreen(
           if (cloudRulesVersionTime > 0L) {
             stringResource(
               Res.string.cloud_rules_version,
-              formatSyncTime(cloudRulesVersionTime, locale, unknownText),
+              Pangu.spacingText(
+                PlatformDateTimeFormatter.formatEpochMillis(cloudRulesVersionTime, unknownText),
+              ),
             )
           } else {
             null
@@ -292,17 +288,6 @@ fun RuleScreen(
         }
       },
     )
-  }
-}
-
-private fun formatSyncTime(epochMillis: Long, locale: Locale, fallback: String = "-"): String {
-  return try {
-    val dateTime =
-      Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
-    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale)
-    Pangu.spacingText(dateTime.format(formatter))
-  } catch (_: Exception) {
-    fallback
   }
 }
 

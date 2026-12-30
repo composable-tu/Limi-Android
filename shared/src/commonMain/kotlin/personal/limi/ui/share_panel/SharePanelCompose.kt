@@ -1,10 +1,23 @@
 package personal.limi.ui.share_panel
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,11 +45,9 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,11 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +84,7 @@ import limi.shared.generated.resources.input_string_is_empty
 import limi.shared.generated.resources.processing_results
 import limi.shared.generated.resources.share
 import org.jetbrains.compose.resources.stringResource
-import personal.limi.utils.textCopyThenPost
+import personal.limi.platform.LocalPlatformActions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,7 +100,7 @@ fun SharePanel(
     )
   val coroutineScope = rememberCoroutineScope()
   var showBottomSheet by remember { mutableStateOf(true) }
-  val context = LocalContext.current
+  val platformActions = LocalPlatformActions.current
   val urlListScrollState = rememberScrollState()
   val editTextState = rememberTextFieldState(initialText = viewModel.originalText ?: "")
 
@@ -118,24 +127,32 @@ fun SharePanel(
         AnimatedContent(
           targetState = viewModel.isEditing,
           transitionSpec = {
-            if (!targetState)
-              slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 300),
-              ) togetherWith
-                slideOutHorizontally(
-                  targetOffsetX = { fullWidth -> -fullWidth },
+            val slide =
+              if (!targetState)
+                slideInHorizontally(
+                  initialOffsetX = { fullWidth -> fullWidth },
                   animationSpec = tween(durationMillis = 300),
-                )
-            else
-              slideInHorizontally(
-                initialOffsetX = { fullWidth -> -fullWidth },
-                animationSpec = tween(durationMillis = 300),
-              ) togetherWith
-                slideOutHorizontally(
-                  targetOffsetX = { fullWidth -> fullWidth },
+                ) togetherWith
+                  slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> -fullWidth },
+                    animationSpec = tween(durationMillis = 300),
+                  )
+              else
+                slideInHorizontally(
+                  initialOffsetX = { fullWidth -> -fullWidth },
                   animationSpec = tween(durationMillis = 300),
+                ) togetherWith
+                  slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = tween(durationMillis = 300),
+                  )
+            slide using
+              SizeTransform(clip = false) { _, _ ->
+                spring(
+                  dampingRatio = Spring.DampingRatioNoBouncy,
+                  stiffness = Spring.StiffnessMediumLow,
                 )
+              }
           },
           label = "EditTransition",
         ) { editing ->
@@ -161,9 +178,9 @@ fun SharePanel(
                 editTextState.setTextAndPlaceCursorAtEnd(viewModel.originalText ?: "")
                 viewModel.isEditing = true
               },
-              onCopyUrl = { coroutineScope.launch { context.textCopyThenPost(it) } },
-              onShare = { viewModel.shareText(context) },
-              onCopy = { viewModel.copyText(context) },
+              onCopyUrl = { coroutineScope.launch { platformActions.copyText(it) } },
+              onShare = { viewModel.shareText(platformActions) },
+              onCopy = { viewModel.copyText(platformActions) },
             )
         }
       }
@@ -183,19 +200,10 @@ private fun EditingContent(
     modifier =
       Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp, start = 16.dp, bottom = 16.dp),
   ) {
-    OutlinedTextField(
+    TextField(
       state = editTextState,
       label = { Text(stringResource(Res.string.edit_original_text)) },
       placeholder = { Text(stringResource(Res.string.edit_original_text_placeholder)) },
-      labelPosition = TextFieldLabelPosition.Inside(),
-      shape = OutlinedTextFieldDefaults.roundedShape,
-      colors =
-        OutlinedTextFieldDefaults.tonalColors()
-          .copy(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
-          ),
       modifier = Modifier.fillMaxWidth(),
       textStyle = MaterialTheme.typography.bodyMedium,
       lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
@@ -248,12 +256,18 @@ private fun EditingContent(
 @Composable
 private fun ProcessingContent(
   viewModel: SharePanelViewModel,
-  urlListScrollState: androidx.compose.foundation.ScrollState,
+  urlListScrollState: ScrollState,
   onStartEdit: () -> Unit,
   onCopyUrl: (String) -> Unit,
   onShare: () -> Unit,
   onCopy: () -> Unit,
 ) {
+  var displayedUrlList by remember { mutableStateOf(viewModel.processedUrlList) }
+  if (viewModel.processedUrlList.isNotEmpty()) {
+    displayedUrlList = viewModel.processedUrlList
+  }
+  val showUrlList = !viewModel.isProcessing && viewModel.processedUrlList.isNotEmpty()
+
   Column(
     modifier = Modifier.fillMaxWidth(),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -262,9 +276,33 @@ private fun ProcessingContent(
 
     ResultCard(viewModel = viewModel)
 
-    if (!viewModel.isProcessing && viewModel.processedUrlList.isNotEmpty()) {
+    AnimatedVisibility(
+      visible = showUrlList,
+      enter =
+        expandVertically(
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioNoBouncy,
+              stiffness = Spring.StiffnessMediumLow,
+            ),
+          expandFrom = Alignment.Top,
+        ) +
+          fadeIn(
+            animationSpec =
+              tween(durationMillis = 240, delayMillis = 70, easing = FastOutSlowInEasing),
+          ),
+      exit =
+        shrinkVertically(
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioNoBouncy,
+              stiffness = Spring.StiffnessMedium,
+            ),
+          shrinkTowards = Alignment.Top,
+        ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing)),
+    ) {
       UrlListRow(
-        urlList = viewModel.processedUrlList,
+        urlList = displayedUrlList,
         scrollState = urlListScrollState,
         onCopyUrl = onCopyUrl,
       )
@@ -304,10 +342,22 @@ private fun EditCard(onClick: () -> Unit) {
   }
 }
 
+private enum class ResultCardState {
+  Loading,
+  Empty,
+  Content,
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ResultCard(viewModel: SharePanelViewModel) {
   val scrollState = rememberScrollState()
+  val cardState =
+    when {
+      viewModel.isProcessing -> ResultCardState.Loading
+      viewModel.isEmpty -> ResultCardState.Empty
+      else -> ResultCardState.Content
+    }
 
   // 只有当文本可以滚动时才消费滚动事件和 fling 事件
   val nestedScrollConnection = remember {
@@ -336,38 +386,74 @@ private fun ResultCard(viewModel: SharePanelViewModel) {
     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
     onClick = {},
   ) {
-    if (viewModel.isProcessing) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
-        horizontalArrangement = Arrangement.Center,
-      ) {
-        LoadingIndicator()
-      }
-    } else {
-      Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-        if (!viewModel.isProcessing && !viewModel.isEmpty) {
-          Text(
-            text = stringResource(Res.string.processing_results),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(bottom = 4.dp),
-          )
-          Box(
-            modifier =
-              Modifier.fillMaxWidth().heightIn(max = 170.dp).nestedScroll(nestedScrollConnection),
-          ) {
-            Text(
-              text = viewModel.processedText ?: "",
-              style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.fillMaxWidth().verticalScroll(scrollState),
+    AnimatedContent(
+      targetState = cardState,
+      transitionSpec = {
+        val enter =
+          fadeIn(
+            animationSpec =
+              tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+          ) +
+            scaleIn(
+              initialScale = 0.98f,
+              animationSpec =
+                tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+            )
+        val exit =
+          fadeOut(
+            animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+          ) +
+            scaleOut(
+              targetScale = 0.94f,
+              animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+            )
+        (enter togetherWith exit) using
+          SizeTransform(clip = true) { _, _ ->
+            spring(
+              dampingRatio = Spring.DampingRatioNoBouncy,
+              stiffness = Spring.StiffnessMediumLow,
             )
           }
-        } else if (viewModel.isEmpty) {
-          Text(
-            text = stringResource(Res.string.input_string_is_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-          )
+      },
+      label = "ResultCardTransition",
+    ) { state ->
+      when (state) {
+        ResultCardState.Loading -> {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            LoadingIndicator()
+          }
+        }
+        ResultCardState.Empty -> {
+          Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+              text = stringResource(Res.string.input_string_is_empty),
+              style = MaterialTheme.typography.bodyMedium,
+              modifier = Modifier.fillMaxWidth(),
+              textAlign = TextAlign.Center,
+            )
+          }
+        }
+        ResultCardState.Content -> {
+          Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+              text = stringResource(Res.string.processing_results),
+              style = MaterialTheme.typography.labelMedium,
+              modifier = Modifier.padding(bottom = 4.dp),
+            )
+            Box(
+              modifier =
+                Modifier.fillMaxWidth().heightIn(max = 170.dp).nestedScroll(nestedScrollConnection),
+            ) {
+              Text(
+                text = viewModel.processedText ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().verticalScroll(scrollState),
+              )
+            }
+          }
         }
       }
     }
@@ -377,7 +463,7 @@ private fun ResultCard(viewModel: SharePanelViewModel) {
 @Composable
 private fun UrlListRow(
   urlList: List<String>,
-  scrollState: androidx.compose.foundation.ScrollState,
+  scrollState: ScrollState,
   onCopyUrl: (String) -> Unit,
 ) {
   Row(
@@ -479,9 +565,5 @@ private fun ActionButtonsRow(
 }
 
 @Composable
-private fun isButtonEnabled(viewModel: SharePanelViewModel): Boolean {
-  return !viewModel.isEmpty &&
-    !viewModel.isProcessing &&
-    !viewModel.isNotHasUrls &&
-    !viewModel.isError
-}
+private fun isButtonEnabled(viewModel: SharePanelViewModel): Boolean =
+  !viewModel.isEmpty && !viewModel.isProcessing && !viewModel.isNotHasUrls && !viewModel.isError

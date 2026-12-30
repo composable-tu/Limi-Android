@@ -1,7 +1,5 @@
 package personal.limi.ui.share_panel
 
-import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +13,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.no_links_found
 import limi.shared.generated.resources.no_qr_code_found
@@ -22,15 +21,14 @@ import limi.shared.generated.resources.processing_error
 import org.jetbrains.compose.resources.getString
 import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.logic.processUrl
+import personal.limi.platform.LimiPlatformActions
+import personal.limi.platform.ioDispatcher
 import personal.limi.ui.screen.SettingIds
 import personal.limi.utils.DatabaseHolder
 import personal.limi.utils.datastore.DataStorePreferences
 import personal.limi.utils.extractUrlList
 import personal.limi.utils.replaceExtractedUrls
 import personal.limi.utils.room.LimiHistoryDao
-import personal.limi.utils.scanQRCodeFromImageUri
-import personal.limi.utils.textCopyThenPost
-import personal.limi.utils.textShare
 
 class SharePanelViewModel : ViewModel() {
   var isProcessing by mutableStateOf(false)
@@ -76,34 +74,31 @@ class SharePanelViewModel : ViewModel() {
   }
 
   /**
-   * 初始化并开始处理图片中的二维码
+   * 初始化并开始通过平台扫描器解析图片中的二维码
    *
-   * @param imageUri 图片 URI
+   * @param scanImage 平台侧图片二维码扫描挂起回调
    */
-  fun initializeWithImage(context: Context, imageUri: Uri) {
+  fun initializeWithImage(scanImage: suspend () -> List<String>) {
     isProcessing = true
     isEmpty = false
     isNotHasUrls = false
     isError = false
     isEditing = false
 
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch {
       try {
-        val qrCodeResults = scanQRCodeFromImageUri(context, imageUri)
+        val qrCodeResults = withContext(ioDispatcher) { scanImage() }
         val resultText =
           if (qrCodeResults.isNotEmpty()) qrCodeResults.joinToString("\n")
           else getString(Res.string.no_qr_code_found)
-
-        launch(Dispatchers.Main) {
-          originalText = resultText
-          processText(resultText)
-        }
+        originalText = resultText
+        processText(resultText)
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
-        launch(Dispatchers.Main) {
-          isProcessing = false
-          isError = true
-          processedText = getString(Res.string.processing_error, e.message ?: "")
-        }
+        isProcessing = false
+        isError = true
+        processedText = getString(Res.string.processing_error, e.message ?: "")
       }
     }
   }
@@ -115,17 +110,17 @@ class SharePanelViewModel : ViewModel() {
   }
 
   /** 复制处理后的文本 */
-  fun copyText(context: Context) {
-    if (processedText.isNullOrBlank()) return
-
-    viewModelScope.launch {
-      context.textCopyThenPost(processedText ?: "")
-    }
+  fun copyText(platformActions: LimiPlatformActions) {
+    val text = processedText
+    if (text.isNullOrBlank()) return
+    viewModelScope.launch { platformActions.copyText(text) }
   }
 
   /** 分享处理后的文本 */
-  fun shareText(context: Context) {
-    if (processedText.isNullOrBlank()) return else context.textShare(processedText ?: "")
+  fun shareText(platformActions: LimiPlatformActions) {
+    val text = processedText
+    if (text.isNullOrBlank()) return
+    platformActions.shareText(text)
   }
 
   private fun processText(text: String?) {
@@ -160,7 +155,7 @@ class SharePanelViewModel : ViewModel() {
           val semaphore = Semaphore(5)
 
           val tasks = urls.map { url ->
-            async(Dispatchers.IO) {
+            async(ioDispatcher) {
               semaphore.withPermit {
                 val processedResult = processUrl(url)
                 url to processedResult
@@ -178,11 +173,12 @@ class SharePanelViewModel : ViewModel() {
             !isIncognitoModeEnabled &&
               !originalText.isNullOrBlank() &&
               !processedText.isNullOrBlank()
-          )
+          ) {
             saveToHistory(
               originalText!!,
               processedText!!,
             )
+          }
         }
       } catch (e: CancellationException) {
         // 协程被取消时（例如用户退出屏幕），通常不需要特殊处理，但可以记录。
@@ -198,7 +194,7 @@ class SharePanelViewModel : ViewModel() {
   }
 
   private fun saveToHistory(originUrl: String, processedUrl: String) {
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch(ioDispatcher) {
       dao.insert(
         LimiHistoryEntity(
           originUrl = originUrl,

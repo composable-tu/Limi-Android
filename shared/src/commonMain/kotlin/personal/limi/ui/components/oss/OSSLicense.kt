@@ -20,12 +20,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.mikepenz.aboutlibraries.entity.Library
-import personal.limi.utils.openUrl
+import personal.limi.platform.LocalPlatformActions
 
 @Composable
 fun BaseLicenseCell(
@@ -54,7 +53,7 @@ fun LicenseItem(
   library: Library,
   onClick: () -> Unit,
 ) {
-  val context = LocalContext.current
+  val platformActions = LocalPlatformActions.current
   BaseLicenseCell(shape = shape, onClick = onClick) {
     // 库名称
     Text(
@@ -91,7 +90,7 @@ fun LicenseItem(
                 Modifier.clickable(
                   indication = null,
                   interactionSource = remember { MutableInteractionSource() },
-                  onClick = { context.openUrl(devUrl) },
+                  onClick = { platformActions.openUrl(devUrl) },
                 ),
             )
           else
