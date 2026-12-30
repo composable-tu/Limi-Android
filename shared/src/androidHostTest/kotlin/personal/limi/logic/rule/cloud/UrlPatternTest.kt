@@ -49,4 +49,26 @@ class UrlPatternTest {
     assertTrue(matchesPattern(url, "*://*.x.com/*"))
     assertTrue(matchesPattern(url, "*://*.x.com/i/redirect?*"))
   }
+
+  @Test
+  fun matchRootUrlWithoutTrailingSlash() {
+    val rootOnly = Url("https://example.com")
+    val rootWithQuery = Url("https://www.amazon.com?ref=home&keep=1")
+    assertTrue(matchesPattern(rootOnly, "*://*/*"))
+    assertTrue(matchesPattern(rootOnly, "*://example.com/*"))
+    assertTrue(matchesPattern(rootWithQuery, "*://*/*"))
+    assertTrue(matchesPattern(rootWithQuery, "*://*.amazon.com/*"))
+    assertFalse(matchesPattern(rootWithQuery, "*://*.amazon.com/dp/*"))
+  }
+
+  @Test
+  fun matchMultiTldWildcardAndRejectMalformedPatterns() {
+    assertTrue(matchesPattern(Url("https://www.amazon.co.jp/dp/1"), "*://*.amazon.*/*"))
+    assertTrue(matchesPattern(Url("https://amazon.de/dp/1"), "*://*.amazon.*/*"))
+    assertFalse(matchesPattern(Url("https://notamazon.com/dp/1"), "*://*.amazon.*/*"))
+    assertTrue(matchesPattern(Url("https://www.google.co.uk/search?q=1"), "*://www.google.*/*"))
+    assertFalse(matchesPattern(Url("https://example.com/a"), "*:///a"))
+    assertFalse(matchesPattern(Url("https://example.com/a"), "://example.com/*"))
+    assertFalse(matchesPattern(Url("https://example.com/a"), ""))
+  }
 }

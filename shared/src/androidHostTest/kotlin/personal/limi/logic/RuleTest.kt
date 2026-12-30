@@ -110,4 +110,11 @@ class RuleTest {
   fun schemeLessInputKeepsSchemeLessResultUnchanged() {
     assertEquals("example.com/path", applyOriginalSchemeStyle("example.com/path", false))
   }
+
+  @Test
+  fun applyOriginalSchemeStyleIsIdempotentForHostWithPort() {
+    assertEquals("a.com:8080/path", applyOriginalSchemeStyle("a.com:8080/path", false))
+    assertEquals("intranet:8080/api", applyOriginalSchemeStyle("intranet:8080/api", false))
+    assertEquals("localhost:3000/api", applyOriginalSchemeStyle("localhost:3000/api", false))
+  }
 }

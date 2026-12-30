@@ -23,14 +23,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JUnit 4 protocol harness verifying [LimiRulePipelineTearTest] over Tear host protocol v4 so
- * `./gradlew :shared:testAndroidHostTest` continuously guards both clean invariants and planted-bug
- * detection even without the external `tear` CLI binary.
+ * JUnit 4 protocol harness verifying [ALL_LIMI_TEAR_TESTS] over Tear host protocol v4 so `./gradlew
+ * :shared:testAndroidHostTest` continuously guards clean invariants and planted-bug detection even
+ * without the external `tear` CLI binary.
  */
 class LimiTearHostTest {
 
   @Test
-  fun describeReportsPipelineTest() {
+  fun describeReportsAllRegisteredTests() {
     val frames = Frames()
     val describeId = frames.describe()
 
@@ -38,27 +38,58 @@ class LimiTearHostTest {
     val reply = replies.getValue(describeId)
     assertTrue("describe ok: $reply", reply.isOk())
     val result = reply["result"] as JsonObject
-    val tests = (result["tests"] as JsonArray).items
-    assertEquals(1, tests.size)
-    val info = tests.first() as JsonObject
-    assertEquals(LIMI_TEAR_TEST_ID, info.text("id"))
-    assertEquals(LIMI_PLANTED_BUG, info.text("bug"))
+    val tests = (result["tests"] as JsonArray).items.map { it as JsonObject }
+    assertEquals(3, tests.size)
+    assertEquals(
+      listOf(LIMI_TEAR_TEST_ID, LIMI_EXTRACT_REDIRECT_TEST_ID, LIMI_CLOUD_ADAPTERS_TEST_ID),
+      tests.map { it.text("id") },
+    )
+    assertEquals(
+      listOf(LIMI_PLANTED_BUG, LIMI_EXTRACT_PLANTED_BUG, LIMI_CLOUD_ADAPTERS_PLANTED_BUG),
+      tests.map { it.text("bug") },
+    )
   }
 
   @Test
-  fun cleanSequencePassesAllInvariants() {
+  fun pipelineCleanSequencePassesAllInvariants() {
     val frames = Frames()
-    val openId = frames.open(bug = null)
-    val toggleIncognito = frames.act(toggleAction("incognito", true))
-    val replyToggle = frames.reply()
+    val openId = frames.open(testId = LIMI_TEAR_TEST_ID, node = "pipeline", bug = null)
+    val toggleIncognito = frames.act("pipeline", toggleAction("incognito", true))
+    val replyToggle = frames.reply("pipeline")
     val check1 = frames.check()
-    val toggleClearUrls = frames.act(toggleAction("clearUrls", true))
-    val replyClearUrls = frames.reply()
-    val toggleDebounce = frames.act(toggleAction("braveDebounce", true))
-    val replyDebounce = frames.reply()
+    val toggleClearUrls = frames.act("pipeline", toggleAction("clearUrls", true))
+    val replyClearUrls = frames.reply("pipeline")
+    val toggleDebounce = frames.act("pipeline", toggleAction("braveDebounce", true))
+    val replyDebounce = frames.reply("pipeline")
     val cleanId =
-      frames.act(cleanAction(scheme = "", host = "www.bilibili.com", wrapDebounce = true))
-    val replyClean = frames.reply()
+      frames.act(
+        "pipeline",
+        cleanAction(
+          scheme = "",
+          host = "www.bilibili.com",
+          path = "",
+          wrapDebounce = true,
+          debounceStyle = "nestedSchemeInQuery",
+          uppercaseTracking = true,
+        ),
+      )
+    val replyClean = frames.reply("pipeline")
+    val extractId =
+      frames.act(
+        "pipeline",
+        jsonObj(
+          "kind" to jsonStr("extractAndCleanText"),
+          "scheme" to jsonStr("https://"),
+          "host" to jsonStr("example.com"),
+          "path" to jsonStr("/video/BV1xx411c7mD"),
+          "wrapDebounce" to jsonBool(false),
+          "includeSafe" to jsonBool(false),
+          "includeTracking" to jsonBool(true),
+          "duplicate" to jsonBool(true),
+          "trailingPunctuation" to jsonStr("."),
+        ),
+      )
+    val replyExtract = frames.reply("pipeline")
     val check2 = frames.check()
     val closeId = frames.close()
 
@@ -75,6 +106,8 @@ class LimiTearHostTest {
         replyDebounce,
         cleanId,
         replyClean,
+        extractId,
+        replyExtract,
         check2,
         closeId,
       )) {
@@ -83,13 +116,21 @@ class LimiTearHostTest {
   }
 
   @Test
-  fun plantedBugTriggersIncognitoHistoryFailure() {
+  fun pipelinePlantedBugTriggersIncognitoHistoryFailure() {
     val frames = Frames()
-    frames.open(bug = LIMI_PLANTED_BUG)
-    frames.act(toggleAction("incognito", true))
-    frames.reply()
-    frames.act(cleanAction(scheme = "https://", host = "example.com", wrapDebounce = false))
-    val replyClean = frames.reply()
+    frames.open(testId = LIMI_TEAR_TEST_ID, node = "pipeline", bug = LIMI_PLANTED_BUG)
+    frames.act("pipeline", toggleAction("incognito", true))
+    frames.reply("pipeline")
+    frames.act(
+      "pipeline",
+      cleanAction(
+        scheme = "https://",
+        host = "example.com",
+        path = "/video/BV1xx411c7mD",
+        wrapDebounce = false,
+      ),
+    )
+    val replyClean = frames.reply("pipeline")
     frames.close()
 
     val replies = serve(frames)
@@ -102,33 +143,93 @@ class LimiTearHostTest {
   }
 
   @Test
-  fun trailingDotOnPathReportsKnownBug() {
-    val frames = Frames()
-    frames.open(bug = null)
-    frames.act(
+  fun extractRedirectCleanSequencePassesAndPlantedBugFails() {
+    val cleanFrames = Frames()
+    val openClean =
+      cleanFrames.open(testId = LIMI_EXTRACT_REDIRECT_TEST_ID, node = "extractor", bug = null)
+    val replaceClean =
+      cleanFrames.act(
+        "extractor",
+        jsonObj(
+          "kind" to jsonStr("replaceMultiUrl"),
+          "scenario" to jsonStr("prefixOverlap"),
+          "suffix" to jsonStr("."),
+        ),
+      )
+    val replyClean = cleanFrames.reply("extractor")
+    val checkClean = cleanFrames.check()
+    val closeClean = cleanFrames.close()
+
+    val cleanReplies = serve(cleanFrames)
+    for (id in listOf(openClean, replaceClean, replyClean, checkClean, closeClean)) {
+      assertTrue("frame $id should succeed: ${cleanReplies[id]}", cleanReplies.getValue(id).isOk())
+    }
+
+    val bugFrames = Frames()
+    bugFrames.open(
+      testId = LIMI_EXTRACT_REDIRECT_TEST_ID,
+      node = "extractor",
+      bug = LIMI_EXTRACT_PLANTED_BUG,
+    )
+    bugFrames.act(
+      "extractor",
       jsonObj(
-        "kind" to jsonStr("extractAndCleanText"),
-        "scheme" to jsonStr("https://"),
-        "host" to jsonStr("example.com"),
-        "path" to jsonStr("/video/BV1xx411c7mD"),
-        "wrapDebounce" to jsonBool(false),
-        "includeSafe" to jsonBool(false),
-        "includeTracking" to jsonBool(false),
-        "duplicate" to jsonBool(true),
-        "trailingPunctuation" to jsonStr("."),
+        "kind" to jsonStr("replaceMultiUrl"),
+        "scenario" to jsonStr("prefixOverlap"),
+        "suffix" to jsonStr("."),
       ),
     )
-    val replyExtract = frames.reply()
-    frames.close()
+    val replyBug = bugFrames.reply("extractor")
+    bugFrames.close()
 
-    val replies = serve(frames)
-    val failedReply = replies.getValue(replyExtract)
-    assertFalse("known bug should report failure wire: $failedReply", failedReply.isOk())
+    val bugReplies = serve(bugFrames)
+    val failedReply = bugReplies.getValue(replyBug)
+    assertFalse("planted bug must fail: $failedReply", failedReply.isOk())
     val error = failedReply["error"] as JsonObject
     assertEquals("assert", error.text("kind"))
     val failure = error["failure"] as JsonObject
-    assertEquals("link-extractor-trailing-dot-on-path", failure.text("name"))
-    assertEquals(true, (failure["knownBug"] as? JsonBool)?.value)
+    assertEquals("multi-url-replace-exact", failure.text("name"))
+  }
+
+  @Test
+  fun cloudAdaptersCleanSequencePassesAndPlantedBugFails() {
+    val cleanFrames = Frames()
+    val openClean =
+      cleanFrames.open(testId = LIMI_CLOUD_ADAPTERS_TEST_ID, node = "adapters", bug = null)
+    val actClean =
+      cleanFrames.act(
+        "adapters",
+        jsonObj("kind" to jsonStr("debounceHardening"), "mode" to jsonStr("unsafeScheme")),
+      )
+    val replyClean = cleanFrames.reply("adapters")
+    val checkClean = cleanFrames.check()
+    val closeClean = cleanFrames.close()
+
+    val cleanReplies = serve(cleanFrames)
+    for (id in listOf(openClean, actClean, replyClean, checkClean, closeClean)) {
+      assertTrue("frame $id should succeed: ${cleanReplies[id]}", cleanReplies.getValue(id).isOk())
+    }
+
+    val bugFrames = Frames()
+    bugFrames.open(
+      testId = LIMI_CLOUD_ADAPTERS_TEST_ID,
+      node = "adapters",
+      bug = LIMI_CLOUD_ADAPTERS_PLANTED_BUG,
+    )
+    bugFrames.act(
+      "adapters",
+      jsonObj("kind" to jsonStr("debounceHardening"), "mode" to jsonStr("unsafeScheme")),
+    )
+    val replyBug = bugFrames.reply("adapters")
+    bugFrames.close()
+
+    val bugReplies = serve(bugFrames)
+    val failedReply = bugReplies.getValue(replyBug)
+    assertFalse("planted bug must fail: $failedReply", failedReply.isOk())
+    val error = failedReply["error"] as JsonObject
+    assertEquals("assert", error.text("kind"))
+    val failure = error["failure"] as JsonObject
+    assertEquals("debounce-rejects-unsafe-scheme", failure.text("name"))
   }
 
   private fun toggleAction(rule: String, enabled: Boolean): JsonObject =
@@ -138,21 +239,30 @@ class LimiTearHostTest {
       "enabled" to jsonBool(enabled),
     )
 
-  private fun cleanAction(scheme: String, host: String, wrapDebounce: Boolean): JsonObject =
+  private fun cleanAction(
+    scheme: String,
+    host: String,
+    path: String,
+    wrapDebounce: Boolean,
+    debounceStyle: String = "absolute",
+    uppercaseTracking: Boolean = false,
+  ): JsonObject =
     jsonObj(
       "kind" to jsonStr("cleanUrl"),
       "scheme" to jsonStr(scheme),
       "host" to jsonStr(host),
-      "path" to jsonStr("/video/BV1xx411c7mD"),
+      "path" to jsonStr(path),
       "wrapDebounce" to jsonBool(wrapDebounce),
+      "debounceStyle" to jsonStr(debounceStyle),
       "includeSafe" to jsonBool(true),
       "includeTracking" to jsonBool(true),
+      "uppercaseTracking" to jsonBool(uppercaseTracking),
     )
 
   private fun serve(frames: Frames): Map<Long, JsonObject> {
     val queue = ArrayDeque(frames.lines)
     val written = ArrayList<String>()
-    serveTestsOn(LimiRulePipelineTearTest(), { queue.pollFirst() }, { line -> written.add(line) })
+    serveTestsOn(ALL_LIMI_TEAR_TESTS, { queue.pollFirst() }, { line -> written.add(line) })
     return written.associate { line ->
       val reply = JsonParser.parse(line) as JsonObject
       reply["id"]!!.asLong!! to reply
@@ -165,14 +275,14 @@ class LimiTearHostTest {
 
     fun describe(): Long = add("describe")
 
-    fun open(bug: String?): Long =
+    fun open(testId: String, node: String, bug: String?): Long =
       add(
         "open",
         mapOf(
-          "test" to jsonStr(LIMI_TEAR_TEST_ID),
+          "test" to jsonStr(testId),
           "seed" to jsonStr("42"),
           "nowNs" to jsonStr("1"),
-          "nodes" to jsonArr(jsonStr("pipeline")),
+          "nodes" to jsonArr(jsonStr(node)),
           "urls" to JsonObject.EMPTY,
           "dataDir" to jsonStr(""),
           "bug" to (bug?.let { jsonStr(it) } ?: JsonNull),
@@ -180,21 +290,21 @@ class LimiTearHostTest {
         ),
       )
 
-    fun act(action: JsonValue): Long =
+    fun act(node: String, action: JsonValue): Long =
       add(
         "act",
         mapOf(
-          "node" to jsonStr("pipeline"),
+          "node" to jsonStr(node),
           "nowNs" to jsonStr("1"),
           "action" to action,
           "schedules" to JsonObject.EMPTY,
         ),
       )
 
-    fun reply(): Long =
+    fun reply(node: String): Long =
       add(
         "reply",
-        mapOf("node" to jsonStr("pipeline"), "nowNs" to jsonStr("1"), "calls" to JsonArray.EMPTY),
+        mapOf("node" to jsonStr(node), "nowNs" to jsonStr("1"), "calls" to JsonArray.EMPTY),
       )
 
     fun check(): Long = add("check", mapOf("nowNs" to jsonStr("1"), "calls" to JsonArray.EMPTY))

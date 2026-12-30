@@ -2,8 +2,10 @@ package personal.limi.logic.rule.cloud
 
 import io.ktor.http.Url
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
+import personal.limi.logic.rules.cloud.brave.decodeQueryFilterRules
 import personal.limi.logic.rules.cloud.brave.processQueryFilter
 
 class QueryFilterTest {
@@ -38,5 +40,14 @@ class QueryFilterTest {
       "https://www.youtube.com/watch?v=abc",
       processQueryFilter(youtube, rules).toString(),
     )
+  }
+
+  @Test
+  fun decodeHandlesCorruptedJsonAndNullOptionalFields() {
+    assertTrue(decodeQueryFilterRules("[broken").isEmpty())
+    val rules =
+      decodeQueryFilterRules("""[{"include":["*://*/*"],"exclude":null,"params":["FBCLID"]}]""")
+    val url = Url("https://example.com?fbclid=1&keep=2")
+    assertEquals("https://example.com?keep=2", processQueryFilter(url, rules).toString())
   }
 }
