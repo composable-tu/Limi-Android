@@ -2,6 +2,7 @@ package personal.limi.logic.rules.cloud
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
@@ -35,9 +36,18 @@ object CloudRuleRepository {
 
   private const val CLEAR_URLS_HASH_URL = "https://rules1.clearurls.xyz/rules.minify.hash"
 
+  private const val CONNECT_TIMEOUT_MS = 10_000L
+  private const val SOCKET_TIMEOUT_MS = 15_000L
+  private const val REQUEST_TIMEOUT_MS = 20_000L
+
   private val client =
     HttpClient(CIO) {
       expectSuccess = true
+      install(HttpTimeout) {
+        requestTimeoutMillis = REQUEST_TIMEOUT_MS
+        connectTimeoutMillis = CONNECT_TIMEOUT_MS
+        socketTimeoutMillis = SOCKET_TIMEOUT_MS
+      }
     }
 
   suspend fun syncFirefoxQueryStripping() {
@@ -74,7 +84,7 @@ object CloudRuleRepository {
   suspend fun syncClearUrls() {
     val data = client.get(CLEAR_URLS_DATA_URL).bodyAsText()
     val remoteHash = client.get(CLEAR_URLS_HASH_URL).bodyAsText().trim().lowercase()
-    check(contentHash(data) == remoteHash) { "ClearURLs hash mismatch" }
+    check(remoteHash.isNotEmpty() && contentHash(data) == remoteHash) { "ClearURLs hash mismatch" }
     val catalog = parseClearUrls(data)
     DataStorePreferences.putString(ClearUrlsRuleKeys.RULES, cloudRulesJson.encodeToString(catalog))
     DataStorePreferences.putString(ClearUrlsRuleKeys.VERSION_HASH, remoteHash)
