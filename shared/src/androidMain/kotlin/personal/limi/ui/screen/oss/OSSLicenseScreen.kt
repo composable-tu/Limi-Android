@@ -20,7 +20,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,13 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.mikepenz.aboutlibraries.Libs
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import limi.shared.generated.resources.Res
@@ -60,7 +57,6 @@ import personal.limi.utils.openUrl
 @OptIn(
   ExperimentalMaterial3Api::class,
   ExperimentalResourceApi::class,
-  ExperimentalMaterial3ExpressiveApi::class,
 )
 @Composable
 fun OSSLicense(uniqueId: String, finish: () -> Unit) {
@@ -144,7 +140,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
               modifier = Modifier.fillMaxWidth().wrapContentHeight().padding(bottom = 16.dp),
               colors =
                 CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.secondaryContainer
+                  containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 ),
               border = BorderStroke(0.dp, MaterialTheme.colorScheme.secondaryContainer),
               onClick = {
@@ -155,7 +151,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                OutlinedSymbol(
+                MaterialSymbol.Outlined(
                   icon = MaterialSymbols.LINK_2,
                   tint = MaterialTheme.colorScheme.onSecondaryContainer,
                   weight = FontWeight.Normal,
@@ -163,11 +159,8 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 )
                 Text(
                   text = url,
-                  style =
-                    TextStyle(
-                      color = MaterialTheme.colorScheme.onSecondaryContainer,
-                      fontSize = 14.sp,
-                    ),
+                  style = typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
               }
             }
@@ -184,7 +177,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
               modifier = Modifier.fillMaxWidth().wrapContentHeight().padding(bottom = 16.dp),
               colors =
                 CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.secondaryContainer
+                  containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 ),
               border = BorderStroke(0.dp, MaterialTheme.colorScheme.secondaryContainer),
               onClick = {
@@ -195,7 +188,7 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                OutlinedSymbol(
+                MaterialSymbol.Outlined(
                   icon = MaterialSymbols.LINK_2,
                   tint = MaterialTheme.colorScheme.onSecondaryContainer,
                   weight = FontWeight.Normal,
@@ -203,11 +196,8 @@ fun OSSLicense(uniqueId: String, finish: () -> Unit) {
                 )
                 Text(
                   text = url,
-                  style =
-                    TextStyle(
-                      color = MaterialTheme.colorScheme.onSecondaryContainer,
-                      fontSize = 14.sp,
-                    ),
+                  style = typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
               }
             }

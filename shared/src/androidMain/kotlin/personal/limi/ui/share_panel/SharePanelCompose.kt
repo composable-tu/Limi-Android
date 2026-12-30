@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,8 +33,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -53,8 +61,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
 import kotlinx.coroutines.launch
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.app_name
@@ -69,19 +77,23 @@ import limi.shared.generated.resources.share
 import org.jetbrains.compose.resources.stringResource
 import personal.limi.utils.textCopyThenPost
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Preview
 fun SharePanel(
   viewModel: SharePanelViewModel = viewModel { SharePanelViewModel() },
   onActivityClose: () -> Unit = {},
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val sheetState =
+    rememberBottomSheetState(
+      initialValue = SheetValue.Hidden,
+      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
   val coroutineScope = rememberCoroutineScope()
   var showBottomSheet by remember { mutableStateOf(true) }
   val context = LocalContext.current
   val urlListScrollState = rememberScrollState()
-  var editText by remember { mutableStateOf(viewModel.originalText ?: "") }
+  val editTextState = rememberTextFieldState(initialText = viewModel.originalText ?: "")
 
   LaunchedEffect(Unit) { showBottomSheet = true }
 
@@ -127,27 +139,27 @@ fun SharePanel(
           },
           label = "EditTransition",
         ) { editing ->
-          if (editing)
+          if (editing) {
+            val currentText = editTextState.text.toString()
             EditingContent(
-              editText = editText,
-              onEditTextChange = { editText = it },
+              editTextState = editTextState,
               onCancel = { viewModel.isEditing = false },
               isCancelEnabled = !viewModel.originalText.isNullOrBlank(),
               onConfirm = {
-                viewModel.updateAndProcessText(editText)
+                viewModel.updateAndProcessText(currentText)
                 viewModel.isEditing = false
               },
               isConfirmEnabled =
-                editText.isNotBlank() &&
-                  (editText != viewModel.originalText || viewModel.originalText.isNullOrBlank()),
+                currentText.isNotBlank() &&
+                  (currentText != viewModel.originalText || viewModel.originalText.isNullOrBlank()),
             )
-          else
+          } else
             ProcessingContent(
               viewModel = viewModel,
               urlListScrollState = urlListScrollState,
               onStartEdit = {
+                editTextState.setTextAndPlaceCursorAtEnd(viewModel.originalText ?: "")
                 viewModel.isEditing = true
-                editText = viewModel.originalText ?: ""
               },
               onCopyUrl = { coroutineScope.launch { context.textCopyThenPost(it) } },
               onShare = { viewModel.shareText(context) },
@@ -160,8 +172,7 @@ fun SharePanel(
 
 @Composable
 private fun EditingContent(
-  editText: String,
-  onEditTextChange: (String) -> Unit,
+  editTextState: TextFieldState,
   onCancel: () -> Unit,
   isCancelEnabled: Boolean,
   onConfirm: () -> Unit,
@@ -170,17 +181,24 @@ private fun EditingContent(
   val focusManager = LocalFocusManager.current
   Column(
     modifier =
-      Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp, start = 16.dp, bottom = 16.dp)
+      Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp, start = 16.dp, bottom = 16.dp),
   ) {
     OutlinedTextField(
-      value = editText,
-      onValueChange = onEditTextChange,
+      state = editTextState,
       label = { Text(stringResource(Res.string.edit_original_text)) },
       placeholder = { Text(stringResource(Res.string.edit_original_text_placeholder)) },
+      labelPosition = TextFieldLabelPosition.Inside(),
+      shape = OutlinedTextFieldDefaults.roundedShape,
+      colors =
+        OutlinedTextFieldDefaults.tonalColors()
+          .copy(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+          ),
       modifier = Modifier.fillMaxWidth(),
       textStyle = MaterialTheme.typography.bodyMedium,
-      minLines = 1,
-      maxLines = 6,
+      lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
     )
 
     Row(
@@ -197,7 +215,7 @@ private fun EditingContent(
         enabled = isCancelEnabled,
         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
       ) {
-        OutlinedSymbol(
+        MaterialSymbol.Outlined(
           icon = MaterialSymbols.CLOSE,
           size = ButtonDefaults.IconSize,
           weight = FontWeight.Normal,
@@ -215,7 +233,7 @@ private fun EditingContent(
         enabled = isConfirmEnabled,
         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
       ) {
-        OutlinedSymbol(
+        MaterialSymbol.Outlined(
           icon = MaterialSymbols.CHECK,
           size = ButtonDefaults.IconSize,
           weight = FontWeight.Normal,
@@ -271,7 +289,7 @@ private fun EditCard(onClick: () -> Unit) {
       modifier = Modifier.fillMaxWidth().padding(12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      OutlinedSymbol(
+      MaterialSymbol.Outlined(
         icon = MaterialSymbols.ARROW_BACK_IOS_NEW,
         size = ButtonDefaults.ExtraSmallIconSize * 0.8f,
         weight = FontWeight.Normal,
@@ -335,7 +353,7 @@ private fun ResultCard(viewModel: SharePanelViewModel) {
           )
           Box(
             modifier =
-              Modifier.fillMaxWidth().heightIn(max = 170.dp).nestedScroll(nestedScrollConnection)
+              Modifier.fillMaxWidth().heightIn(max = 170.dp).nestedScroll(nestedScrollConnection),
           ) {
             Text(
               text = viewModel.processedText ?: "",
@@ -401,7 +419,7 @@ private fun UrlCard(
         modifier = Modifier.fillMaxWidth().padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        OutlinedSymbol(
+        MaterialSymbol.Outlined(
           icon = MaterialSymbols.CONTENT_COPY,
           size = ButtonDefaults.IconSize,
           weight = FontWeight.Normal,
@@ -434,7 +452,7 @@ private fun ActionButtonsRow(
       enabled = isEnabled,
       contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
     ) {
-      OutlinedSymbol(
+      MaterialSymbol.Outlined(
         icon = MaterialSymbols.SHARE,
         size = ButtonDefaults.IconSize,
         weight = FontWeight.Normal,
@@ -449,7 +467,7 @@ private fun ActionButtonsRow(
       enabled = isEnabled,
       contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
     ) {
-      OutlinedSymbol(
+      MaterialSymbol.Outlined(
         icon = MaterialSymbols.CONTENT_COPY,
         size = ButtonDefaults.IconSize,
         weight = FontWeight.Normal,

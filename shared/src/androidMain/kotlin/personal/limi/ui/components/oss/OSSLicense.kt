@@ -134,7 +134,9 @@ fun LicenseItem(
       if (!version.isNullOrEmpty()) {
         Card(
           colors =
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
           shape = RoundedCornerShape(4.dp),
         ) {
           Text(
