@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -37,10 +38,14 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarScrollBehavior
+import androidx.compose.material3.SearchBarScrollState
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.rememberSearchBarScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +54,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import limi.shared.generated.resources.Res
@@ -89,11 +99,17 @@ fun RuleGroupScreen(
 
   val searchBarState = rememberContainedSearchBarState()
   val searchState = rememberTextFieldState()
-  val scrollBehavior = SearchBarDefaults.enterAlwaysSearchBarScrollBehavior()
+  val scrollBehavior = rememberPinnedSearchBarScrollBehavior()
   val appBarColors =
     SearchBarDefaults.appBarWithSearchColors(
       searchBarColors = SearchBarDefaults.containedColors(state = searchBarState),
     )
+
+  LaunchedEffect(listState.canScrollBackward) {
+    if (!listState.canScrollBackward) {
+      scrollBehavior.scrollState.contentOffset = 0f
+    }
+  }
 
   val groups by
     when (sourceId) {
@@ -213,11 +229,18 @@ fun RuleGroupScreen(
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
+      // Upstream Material3 AppBarWithSearchImpl applies `windowInsets` onto Surface's modifier
+      // (before Surface draws its background), leaving the status bar unpainted. Passing
+      // WindowInsets(0) and applying SearchBarDefaults.windowInsets via `contentPadding` (inside
+      // Surface's Row) lets the app bar background cover the status bar edge-to-edge like
+      // TopAppBar.
       AppBarWithSearch(
         scrollBehavior = scrollBehavior,
         state = searchBarState,
         colors = appBarColors,
         inputField = inputField,
+        windowInsets = WindowInsets(0),
+        contentPadding = SearchBarDefaults.windowInsets.asPaddingValues(),
         navigationIcon = {
           AnimatedVisibility(
             visible = searchBarState.targetValue == SearchBarValue.Collapsed,
@@ -343,6 +366,54 @@ fun RuleGroupScreen(
   }
 }
 
+/**
+ * Pinned [SearchBarScrollBehavior] matching
+ * [androidx.compose.material3.TopAppBarDefaults.pinnedScrollBehavior]: keeps [AppBarWithSearch]
+ * anchored over the status bar while updating `contentOffset` so the bar (including its status bar
+ * backdrop) transitions smoothly between `surface` and `surfaceContainer` as list content scrolls
+ * beneath it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberPinnedSearchBarScrollBehavior(
+  scrollState: SearchBarScrollState = rememberSearchBarScrollState(),
+  canScroll: () -> Boolean = { true },
+): SearchBarScrollBehavior =
+  remember(scrollState, canScroll) {
+    object : SearchBarScrollBehavior {
+      override val scrollState: SearchBarScrollState = scrollState
+
+      override val searchBarScrollBehaviorModifier: Modifier = Modifier.onSizeChanged { size ->
+        scrollState.scrollOffsetLimit = -size.height.toFloat()
+      }
+
+      override val nestedScrollConnection: NestedScrollConnection =
+        object : NestedScrollConnection {
+          override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+          ): Offset {
+            if (!canScroll()) return Offset.Zero
+            scrollState.contentOffset =
+              if (consumed.y == 0f && available.y > 0f) {
+                0f
+              } else {
+                (scrollState.contentOffset + consumed.y).coerceAtMost(0f)
+              }
+            return Offset.Zero
+          }
+
+          override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (available.y > 0f) {
+              scrollState.contentOffset = 0f
+            }
+            return Velocity.Zero
+          }
+        }
+    }
+  }
+
 @Composable
 private fun RuleGroupListContent(
   groups: List<IrRuleGroupInfo>,
@@ -350,7 +421,7 @@ private fun RuleGroupListContent(
   overrides: RuleOverrides,
   headerTitle: String?,
   emptyText: String,
-  listState: androidx.compose.foundation.lazy.LazyListState,
+  listState: LazyListState,
   contentPadding: PaddingValues,
   onToggleGroup: (IrRuleGroupInfo, Boolean) -> Unit,
   modifier: Modifier = Modifier,
