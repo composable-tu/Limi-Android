@@ -1,9 +1,6 @@
 package personal.limi.utils
 
-/**
- * Singleton holder for the Room database instance. Initialized by the Application class in the
- * androidApp module.
- */
+/** Singleton holder for the multiplatform Room database instance, initialized by each platform. */
 object DatabaseHolder {
   lateinit var database: AppDatabase
     private set
