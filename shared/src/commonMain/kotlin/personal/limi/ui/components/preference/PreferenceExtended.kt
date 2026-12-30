@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -172,9 +173,17 @@ fun PreferenceLazyScope.input(
           )
         }
         Spacer(modifier = Modifier.height(12.dp))
+        val inputContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         TextField(
           state = textFieldState,
           placeholder = { Text(placeholder) },
+          shape = TextFieldDefaults.roundedShape,
+          colors =
+            TextFieldDefaults.tonalColors()
+              .copy(
+                focusedContainerColor = inputContainerColor,
+                unfocusedContainerColor = inputContainerColor,
+              ),
           modifier = Modifier.weight(0.6f).fillMaxWidth(),
           lineLimits = TextFieldLineLimits.SingleLine,
         )

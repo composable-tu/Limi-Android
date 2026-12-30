@@ -48,6 +48,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -204,6 +205,8 @@ private fun EditingContent(
       state = editTextState,
       label = { Text(stringResource(Res.string.edit_original_text)) },
       placeholder = { Text(stringResource(Res.string.edit_original_text_placeholder)) },
+      shape = TextFieldDefaults.roundedShape,
+      colors = TextFieldDefaults.tonalColors(),
       modifier = Modifier.fillMaxWidth(),
       textStyle = MaterialTheme.typography.bodyMedium,
       lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
