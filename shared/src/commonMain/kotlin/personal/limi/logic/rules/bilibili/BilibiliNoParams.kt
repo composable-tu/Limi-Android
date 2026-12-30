@@ -30,8 +30,8 @@ fun processBilibiliNoParamsUrl(url: Url): Url {
         val retained = parameters.entries().filter { (key, _) -> key in retainedParams }
         parameters.clear()
         retained.forEach { (key, values) -> values.forEach { parameters.append(key, it) } }
-        // 移除值为 "1" 的 p 参数
-        if (parameters["p"] == "1") parameters.remove("p")
+        // 移除唯一值为 "1" 的 p 参数
+        if (parameters.getAll("p") == listOf("1")) parameters.remove("p")
       }
       .build()
   if (finalUrl.host.lowercase() !in bilibiliNoParamsAllowedHost)
