@@ -16,7 +16,7 @@ class DebounceTest {
           include = listOf("*://go.skimresources.com/*"),
           action = "redirect",
           param = "url",
-        )
+        ),
       )
     val url =
       Url("https://go.skimresources.com/?url=https%3A%2F%2Fexample.com%2Fpage%3Futm_source%3Dx")
@@ -34,7 +34,7 @@ class DebounceTest {
           include = listOf("*://go.skimresources.com/*"),
           action = "redirect",
           param = "url",
-        )
+        ),
       )
     val url = Url("https://go.skimresources.com/?id=1")
     assertNull(processDebounce(url, rules))
@@ -48,7 +48,7 @@ class DebounceTest {
           include = listOf("*://go.skimresources.com/*"),
           action = "redirect",
           param = "url",
-        )
+        ),
       )
     val url = Url("https://example.com/?url=https%3A%2F%2Ftarget.com")
     assertNull(processDebounce(url, rules))
@@ -63,7 +63,7 @@ class DebounceTest {
           prepend_scheme = "https",
           action = "regex-path",
           param = "^/c/s/(.*)$",
-        )
+        ),
       )
     val url = Url("https://example-com.cdn.ampproject.org/c/s/example.com/article?id=1")
     assertEquals("https://example.com/article?id=1", processDebounce(url, rules)?.toString())
@@ -78,7 +78,7 @@ class DebounceTest {
           action = "regex-path-template",
           param = "^/([^/]+)$",
           redirect_url_template = "https://www.youtube.com/watch?v=$1",
-        )
+        ),
       )
     val url = Url("https://y2u.be/abc123")
     assertEquals("https://www.youtube.com/watch?v=abc123", processDebounce(url, rules)?.toString())
@@ -92,7 +92,7 @@ class DebounceTest {
           include = listOf("*://*.ouo.today/*"),
           action = "base64,redirect",
           param = "cr",
-        )
+        ),
       )
     val url = Url("https://ouo.today/x?cr=aHR0cHM6Ly9leGFtcGxlLmNvbS9wYWdl")
     assertEquals("https://example.com/page", processDebounce(url, rules)?.toString())
@@ -106,7 +106,7 @@ class DebounceTest {
           include = listOf("*://*.ouo.today/*"),
           action = "base64,redirect",
           param = "cr",
-        )
+        ),
       )
     val url = Url("https://ouo.today/x?cr=aHR0cHM6Ly9leGFtcGxlLmNvbS8_a2V5PXZhbHVlJmZvbz1iYXI")
     assertEquals("https://example.com/?key=value&foo=bar", processDebounce(url, rules)?.toString())

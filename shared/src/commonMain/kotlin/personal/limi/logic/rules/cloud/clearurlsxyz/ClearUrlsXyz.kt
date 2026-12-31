@@ -153,5 +153,7 @@ private fun percentDecode(input: String): String {
   return bytes.toByteArray().decodeToString(throwOnInvalidSequence = false)
 }
 
-private fun compileRegex(pattern: String): Regex? =
-  runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
+private fun compileRegex(pattern: String): Regex? = runCatching {
+  Regex(pattern, RegexOption.IGNORE_CASE)
+}
+  .getOrNull()

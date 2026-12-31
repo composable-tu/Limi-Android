@@ -9,7 +9,7 @@ plugins {
   alias(libs.plugins.ksp)
   alias(libs.plugins.androidx.room)
   alias(libs.plugins.aboutLibraries)
-  id("com.diffplug.spotless") version "8.9.0"
+  alias(libs.plugins.spotless)
 }
 
 spotless {
@@ -22,7 +22,12 @@ spotless {
 kotlin {
   android {
     namespace = "personal.limi.shared"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+      version =
+        release(libs.versions.android.compileSdk.get().toInt()) {
+          minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
     minSdk = libs.versions.android.minSdk.get().toInt()
 
     compilerOptions {

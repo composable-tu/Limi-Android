@@ -13,7 +13,7 @@ class UTMParamsTest {
   fun removeAllUTMParameters() {
     val originalUrl =
       Url(
-        "https://example.com/?utm_source=google&utm_medium=cpc&utm_campaign=summer_sale&utm_term=running+shoes&utm_content=logolink"
+        "https://example.com/?utm_source=google&utm_medium=cpc&utm_campaign=summer_sale&utm_term=running+shoes&utm_content=logolink",
       )
     val result = processUTMParams(originalUrl)
 

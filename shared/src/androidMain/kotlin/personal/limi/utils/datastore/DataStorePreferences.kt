@@ -30,7 +30,9 @@ actual object DataStorePreferences : DataStorePreferencesHelper {
     if (!::dataStore.isInitialized) {
       dataStore =
         createCommonDataStore(
-          producePath = { this.applicationContext.filesDir.resolve(dataStoreFileName).absolutePath }
+          producePath = {
+            this.applicationContext.filesDir.resolve(dataStoreFileName).absolutePath
+          },
         )
     }
   }

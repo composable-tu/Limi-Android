@@ -8,8 +8,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -18,16 +22,23 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.rememberSliderState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 // --- 扩展函数，方便在 DSL 中使用 ---
 
 // 1. 普通点击项 / 导航项
-fun PreferenceScope.navigation(
+fun PreferenceLazyScope.navigation(
   title: String,
   summary: String? = null,
   icon: ImageVector? = null,
@@ -66,7 +77,7 @@ fun PreferenceScope.navigation(
 }
 
 // 2. 开关 (Switch)
-fun PreferenceScope.switch(
+fun PreferenceLazyScope.switch(
   title: String,
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
@@ -95,7 +106,7 @@ fun PreferenceScope.switch(
 
 // 3. 带输入框 (TextField)
 // Android 16 风格中，输入框往往是点击后弹窗，或者直接嵌入在 Cell 中 (较少见)。
-fun PreferenceScope.input(
+fun PreferenceLazyScope.input(
   title: String,
   value: String,
   onValueChange: (String) -> Unit,
@@ -103,6 +114,21 @@ fun PreferenceScope.input(
   icon: ImageVector? = null,
 ) {
   item { shape ->
+    val textFieldState = rememberTextFieldState(initialText = value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+
+    LaunchedEffect(value) {
+      if (textFieldState.text.toString() != value) {
+        textFieldState.setTextAndPlaceCursorAtEnd(value)
+      }
+    }
+
+    LaunchedEffect(textFieldState) {
+      snapshotFlow { textFieldState.text.toString() }
+        .distinctUntilChanged()
+        .collect { text -> latestOnValueChange(text) }
+    }
+
     Surface(
       shape = shape,
       color = MaterialTheme.colorScheme.surfaceContainer,
@@ -128,16 +154,19 @@ fun PreferenceScope.input(
         }
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
-          value = value,
-          onValueChange = onValueChange,
+          state = textFieldState,
           placeholder = { Text(placeholder) },
+          labelPosition = TextFieldLabelPosition.Inside(),
+          shape = OutlinedTextFieldDefaults.roundedShape,
           modifier = Modifier.weight(0.6f).fillMaxWidth(),
-          singleLine = true,
+          lineLimits = TextFieldLineLimits.SingleLine,
           colors =
-            OutlinedTextFieldDefaults.colors(
-              unfocusedContainerColor = Color.Transparent,
-              focusedContainerColor = Color.Transparent,
-            ),
+            OutlinedTextFieldDefaults.tonalColors()
+              .copy(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+              ),
         )
       }
     }
@@ -146,7 +175,8 @@ fun PreferenceScope.input(
 
 // 4. Slider Cell (音量/亮度风格)
 // 在 M3 Expressive 中，Slider 常常是粗壮的药丸形状，这里模拟包含 Slider 的卡片。
-fun PreferenceScope.slider(
+@OptIn(ExperimentalMaterial3Api::class)
+fun PreferenceLazyScope.slider(
   title: String,
   value: Float,
   onValueChange: (Float) -> Unit,
@@ -154,6 +184,13 @@ fun PreferenceScope.slider(
   icon: ImageVector? = null,
 ) {
   item { shape ->
+    val sliderState = rememberSliderState(value = value, trackRange = valueRange)
+    LaunchedEffect(value) {
+      if (sliderState.value != value) {
+        sliderState.value = value
+      }
+    }
+
     Surface(
       shape = shape,
       color = MaterialTheme.colorScheme.surfaceContainer,
@@ -173,9 +210,11 @@ fun PreferenceScope.slider(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Slider(
-          value = value,
-          onValueChange = onValueChange,
-          valueRange = valueRange,
+          state = sliderState,
+          onValueChange = { newValue ->
+            sliderState.value = newValue
+            onValueChange(newValue)
+          },
         )
       }
     }

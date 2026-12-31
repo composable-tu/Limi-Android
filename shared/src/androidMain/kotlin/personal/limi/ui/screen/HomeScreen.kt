@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
@@ -69,8 +68,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.darkokoa.pangu.Pangu
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -83,10 +82,10 @@ import limi.shared.generated.resources.select_from_gallery
 import org.jetbrains.compose.resources.stringResource
 import personal.limi.ui.HistoryDetailActivity
 import personal.limi.ui.MainViewModel
-import personal.limi.ui.components.preference.PreferenceGroup
 import personal.limi.ui.components.preference.navigation
+import personal.limi.ui.components.preference.preferenceLazyGroup
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Preview
 fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
@@ -123,7 +122,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
             start = innerPadding.calculateStartPadding(layoutDirection),
             end = innerPadding.calculateEndPadding(layoutDirection),
             top = innerPadding.calculateTopPadding(),
-          )
+          ),
     ) {
       LazyColumn(
         state = listState,
@@ -140,30 +139,28 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
           val localDate = LocalDate.parse(date)
           val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
           val formattedDate = Pangu.spacingText(localDate.format(formatter))
-          item {
-            PreferenceGroup(title = formattedDate) {
-              histories.forEach { history ->
-                val timePart = history.datetime.substringAfter("T").substringBeforeLast(".")
-                navigation(
-                  title = timePart,
-                  summary = history.processedUrl,
-                  onClick = {
-                    val intent =
-                      Intent(
-                          context,
-                          HistoryDetailActivity::class.java,
-                        )
-                        .apply {
-                          putExtra("history_id", history.id)
-                          putExtra("history_origin_url", history.originUrl)
-                          putExtra("history_processed_url", history.processedUrl)
-                          putExtra("history_datetime", history.datetime)
-                          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        }
-                    context.startActivity(intent)
-                  },
-                )
-              }
+          preferenceLazyGroup(title = formattedDate) {
+            histories.forEach { history ->
+              val timePart = history.datetime.substringAfter("T").substringBeforeLast(".")
+              navigation(
+                title = timePart,
+                summary = history.processedUrl,
+                onClick = {
+                  val intent =
+                    Intent(
+                        context,
+                        HistoryDetailActivity::class.java,
+                      )
+                      .apply {
+                        putExtra("history_id", history.id)
+                        putExtra("history_origin_url", history.originUrl)
+                        putExtra("history_processed_url", history.processedUrl)
+                        putExtra("history_datetime", history.datetime)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                      }
+                  context.startActivity(intent)
+                },
+              )
             }
           }
         }
@@ -208,7 +205,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
           TooltipBox(
             positionProvider =
               TooltipDefaults.rememberTooltipPositionProvider(
-                if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
+                if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above,
               ),
             tooltip = { PlainTooltip { Text("Toggle menu") } },
             state = rememberTooltipState(),
@@ -260,7 +257,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                             fabMenuExpanded = false
                             true
                           },
-                        )
+                        ),
                       )
                 }
                 .then(
@@ -275,7 +272,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                       }
                       return@onKeyEvent false
                     }
-                  else Modifier
+                  else Modifier,
                 ),
             onClick = {
               fabMenuExpanded = false
@@ -284,11 +281,11 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                 scanQRCode -> viewModel.startScanQRCode(context)
                 selectFromGallery ->
                   pickMedia.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                   )
               }
             },
-            icon = { OutlinedSymbol(item.first, weight = FontWeight.Normal) },
+            icon = { MaterialSymbol.Outlined(item.first, weight = FontWeight.Normal) },
             text = { Text(text = item.second) },
           )
         }

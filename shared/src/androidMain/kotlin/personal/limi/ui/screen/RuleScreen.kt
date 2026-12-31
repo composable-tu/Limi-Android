@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -29,8 +31,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.darkokoa.pangu.Pangu
+import dev.vicart.compose.material.symbols.MaterialSymbol
 import dev.vicart.compose.material.symbols.MaterialSymbols
-import dev.vicart.compose.material.symbols.OutlinedSymbol
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,7 +63,7 @@ import limi.shared.generated.resources.utm_rule_desc
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import personal.limi.ui.MainViewModel
-import personal.limi.ui.components.preference.PreferenceGroup
+import personal.limi.ui.components.preference.preferenceLazyGroup
 import personal.limi.ui.components.preference.switch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -105,7 +107,7 @@ fun RuleScreen(
         summary = bilibiliRuleDesc,
         checked = bilibiliRuleEnabled,
         onCheckedChange = { bool -> viewModel.setBilibiliRuleEnabled(bool) },
-      )
+      ),
     )
   val isSyncing by viewModel.isSyncingCloudRules.collectAsState()
   val cloudRulesSyncFailed by viewModel.cloudRulesSyncFailed.collectAsState()
@@ -209,14 +211,22 @@ fun RuleScreen(
           ),
         actions = {
           if (cloudRulesEnabled) {
-            IconButton(onClick = { viewModel.syncCloudRules() }, enabled = !isSyncing) {
-              if (!isSyncing) OutlinedSymbol(icon = MaterialSymbols.SYNC) else LoadingIndicator()
+            IconButton(
+              onClick = { viewModel.syncCloudRules() },
+              shapes = IconButtonDefaults.shapes(),
+              enabled = !isSyncing,
+            ) {
+              if (!isSyncing) MaterialSymbol.Outlined(icon = MaterialSymbols.SYNC)
+              else ContainedLoadingIndicator()
             }
           }
         },
       )
     },
   ) { innerPadding ->
+    val localRulesGroupTitle = stringResource(Res.string.local_rules_group)
+    val cloudRulesGroupTitle = stringResource(Res.string.cloud_rules_group)
+    val exceptionalRulesGroupTitle = stringResource(Res.string.exceptional_rules_group)
     LazyColumn(
       state = listState,
       modifier =
@@ -227,40 +237,34 @@ fun RuleScreen(
             top = innerPadding.calculateTopPadding(),
           ),
     ) {
-      item {
-        PreferenceGroup(stringResource(Res.string.local_rules_group)) {
-          localRulesList.forEach { item ->
-            switch(
-              title = item.title,
-              summary = item.summary,
-              checked = item.checked,
-              onCheckedChange = item.onCheckedChange,
-            )
-          }
+      preferenceLazyGroup(localRulesGroupTitle) {
+        localRulesList.forEach { item ->
+          switch(
+            title = item.title,
+            summary = item.summary,
+            checked = item.checked,
+            onCheckedChange = item.onCheckedChange,
+          )
         }
       }
-      item {
-        PreferenceGroup(stringResource(Res.string.cloud_rules_group)) {
-          cloudRulesList.forEach { item ->
-            switch(
-              title = item.title,
-              summary = item.summary,
-              checked = item.checked,
-              onCheckedChange = item.onCheckedChange,
-            )
-          }
+      preferenceLazyGroup(cloudRulesGroupTitle) {
+        cloudRulesList.forEach { item ->
+          switch(
+            title = item.title,
+            summary = item.summary,
+            checked = item.checked,
+            onCheckedChange = item.onCheckedChange,
+          )
         }
       }
-      item {
-        PreferenceGroup(stringResource(Res.string.exceptional_rules_group)) {
-          exceptionalRulesList.forEach { item ->
-            switch(
-              title = item.title,
-              summary = item.summary,
-              checked = item.checked,
-              onCheckedChange = item.onCheckedChange,
-            )
-          }
+      preferenceLazyGroup(exceptionalRulesGroupTitle) {
+        exceptionalRulesList.forEach { item ->
+          switch(
+            title = item.title,
+            summary = item.summary,
+            checked = item.checked,
+            onCheckedChange = item.onCheckedChange,
+          )
         }
       }
       item { Spacer(Modifier.height(8.dp)) }
@@ -276,11 +280,14 @@ fun RuleScreen(
         Text(
           text =
             message?.takeIf { it.isNotBlank() }
-              ?: stringResource(Res.string.sync_rules_failed_message)
+              ?: stringResource(Res.string.sync_rules_failed_message),
         )
       },
       confirmButton = {
-        TextButton(onClick = { viewModel.dismissCloudRulesSyncError() }) {
+        TextButton(
+          onClick = { viewModel.dismissCloudRulesSyncError() },
+          shapes = ButtonDefaults.shapes(),
+        ) {
           Text(text = stringResource(Res.string.confirm))
         }
       },
