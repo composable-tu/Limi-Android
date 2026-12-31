@@ -1,5 +1,6 @@
 package personal.limi.platform
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.ui.HistoryDetailActivity
 import personal.limi.ui.OSSLicenseActivity
 import personal.limi.ui.OSSLicenseMenuActivity
+import personal.limi.ui.RuleGroupActivity
 import personal.limi.ui.share_panel.SharePanelActivity
 import personal.limi.utils.openUrl as androidOpenUrl
 import personal.limi.utils.scanQRCodeFromImageUri
@@ -76,6 +78,17 @@ private class AndroidPlatformActions(private val context: Context) : LimiPlatfor
         putExtra("history_processed_url", history.processedUrl)
         putExtra("history_datetime", history.datetime)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    context.startActivity(intent)
+  }
+
+  override fun openRuleGroups(sourceId: String) {
+    val intent =
+      Intent(context, RuleGroupActivity::class.java).apply {
+        putExtra(RuleGroupActivity.EXTRA_SOURCE_ID, sourceId)
+        if (context !is Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
       }
     context.startActivity(intent)
   }

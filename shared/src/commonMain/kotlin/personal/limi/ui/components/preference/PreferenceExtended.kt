@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +96,7 @@ fun PreferenceLazyScope.navigation(
 }
 
 // 2. 开关 (Switch)
+// 当提供 [onClick] 时采用双目标布局：点击左侧内容区域触发 [onClick]，右侧 Switch 独立切换开关状态。
 fun PreferenceLazyScope.switch(
   title: String,
   checked: Boolean,
@@ -102,6 +104,7 @@ fun PreferenceLazyScope.switch(
   summary: String? = null,
   icon: ImageVector? = null,
   enabled: Boolean = true,
+  onClick: (() -> Unit)? = null,
   key: Any? = null,
 ) {
   item(key = key) { shape ->
@@ -111,13 +114,28 @@ fun PreferenceLazyScope.switch(
       summary = summary,
       icon = icon,
       enabled = enabled,
-      onClick = { onCheckedChange(!checked) },
+      onClick = onClick ?: { onCheckedChange(!checked) },
       trailingContent = {
-        Switch(
-          checked = checked,
-          onCheckedChange = null, // 点击事件交由 Cell 处理
-          enabled = enabled,
-        )
+        if (onClick != null) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            VerticalDivider(
+              modifier = Modifier.height(28.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+              checked = checked,
+              onCheckedChange = onCheckedChange,
+              enabled = enabled,
+            )
+          }
+        } else {
+          Switch(
+            checked = checked,
+            onCheckedChange = null, // 点击事件交由 Cell 处理
+            enabled = enabled,
+          )
+        }
       },
     )
   }

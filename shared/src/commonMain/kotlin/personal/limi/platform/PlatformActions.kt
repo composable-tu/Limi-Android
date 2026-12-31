@@ -26,6 +26,8 @@ interface LimiPlatformActions {
 
   fun openHistoryDetail(history: LimiHistoryEntity)
 
+  fun openRuleGroups(sourceId: String)
+
   fun openOssLicenseMenu()
 
   fun openOssLicenseDetail(uniqueId: String)
@@ -48,6 +50,8 @@ object NoOpPlatformActions : LimiPlatformActions {
   override fun openSharePanel(initialText: String?, image: PlatformImageRef?) = Unit
 
   override fun openHistoryDetail(history: LimiHistoryEntity) = Unit
+
+  override fun openRuleGroups(sourceId: String) = Unit
 
   override fun openOssLicenseMenu() = Unit
 
