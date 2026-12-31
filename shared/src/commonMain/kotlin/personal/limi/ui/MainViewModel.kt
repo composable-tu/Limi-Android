@@ -171,7 +171,7 @@ class MainViewModel : ViewModel() {
               add("ClearURLs" to CloudRuleRepository::syncClearUrls)
             }
             if (isUntrackerRuleEnabled.value) {
-              add("Untracker" to CloudRuleRepository::syncUntracker)
+              add("Untracker App" to CloudRuleRepository::syncUntracker)
             }
           }
 

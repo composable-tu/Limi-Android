@@ -29,7 +29,7 @@
     <string name="brave_debounce_rule">Brave Debounce</string>
     <string name="brave_query_filter_rule">Brave Query Filter</string>
     <string name="clear_urls_rule">ClearURLs.xyz</string>
-    <string name="untracker_rule">Untracker</string>
+    <string name="untracker_rule">Untracker App</string>
     <string name="rule_groups_search_placeholder">搜索规则组</string>
     <string name="rule_groups_search_in_source">搜索 %1$s 规则组</string>
     <string name="rule_groups_empty">未找到匹配的规则组</string>
