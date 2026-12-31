@@ -139,10 +139,11 @@ fun HomeScreen(viewModel: MainViewModel = viewModel { MainViewModel() }) {
           val localDate = LocalDate.parse(date)
           val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
           val formattedDate = Pangu.spacingText(localDate.format(formatter))
-          preferenceLazyGroup(title = formattedDate) {
+          preferenceLazyGroup(title = formattedDate, groupKey = "history_date_$date") {
             histories.forEach { history ->
               val timePart = history.datetime.substringAfter("T").substringBeforeLast(".")
               navigation(
+                key = "history_${history.id}",
                 title = timePart,
                 summary = history.processedUrl,
                 onClick = {

@@ -64,11 +64,16 @@ private fun positionFor(index: Int, size: Int): ItemPosition =
 
 /** 懒加载分组 DSL 作用域。 */
 class PreferenceLazyScope {
-  internal val items = mutableListOf<@Composable LazyItemScope.(Shape) -> Unit>()
+  internal data class Entry(
+    val key: Any?,
+    val content: @Composable LazyItemScope.(Shape) -> Unit,
+  )
+
+  internal val items = mutableListOf<Entry>()
 
   /** 添加一个分组项，[content] 的 shape 参数由分组位置自动计算。 */
-  fun item(content: @Composable LazyItemScope.(Shape) -> Unit) {
-    items.add(content)
+  fun item(key: Any? = null, content: @Composable LazyItemScope.(Shape) -> Unit) {
+    items.add(Entry(key = key, content = content))
   }
 }
 
@@ -81,6 +86,7 @@ class PreferenceLazyScope {
  */
 fun LazyListScope.preferenceLazyGroup(
   title: String? = null,
+  groupKey: Any? = null,
   content: PreferenceLazyScope.() -> Unit,
 ) {
   val scope = PreferenceLazyScope().apply(content)
@@ -88,10 +94,12 @@ fun LazyListScope.preferenceLazyGroup(
   if (size == 0) return
 
   // 分组顶部留白，与旧 Column 的 vertical padding 对齐
-  item { Spacer(modifier = Modifier.height(GroupVerticalPadding)) }
+  item(key = groupKey?.let { "${it}_top_spacer" }) {
+    Spacer(modifier = Modifier.height(GroupVerticalPadding))
+  }
 
   if (title != null) {
-    item {
+    item(key = groupKey?.let { "${it}_title" }) {
       Text(
         text = title,
         style = MaterialTheme.typography.titleSmall,
@@ -106,16 +114,20 @@ fun LazyListScope.preferenceLazyGroup(
     }
   }
 
-  scope.items.forEachIndexed { index, itemContent ->
-    item {
-      Box(modifier = Modifier.padding(horizontal = GroupHorizontalPadding)) {
-        itemContent(getShapeForPosition(positionFor(index, size)))
+  scope.items.forEachIndexed { index, entry ->
+    item(key = entry.key) {
+      val itemScope = this
+      Box(
+        modifier =
+          Modifier.padding(horizontal = GroupHorizontalPadding)
+            .padding(bottom = if (index < size - 1) ItemSpacing else 0.dp),
+      ) {
+        entry.content(itemScope, getShapeForPosition(positionFor(index, size)))
       }
-    }
-    if (index < size - 1) {
-      item { Spacer(modifier = Modifier.height(ItemSpacing)) }
     }
   }
   // 分组底部留白，与旧 Column 的 vertical padding 对齐
-  item { Spacer(modifier = Modifier.height(GroupVerticalPadding)) }
+  item(key = groupKey?.let { "${it}_bottom_spacer" }) {
+    Spacer(modifier = Modifier.height(GroupVerticalPadding))
+  }
 }
