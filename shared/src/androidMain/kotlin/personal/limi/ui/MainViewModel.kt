@@ -8,11 +8,18 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.CloudRuleRepository
@@ -144,16 +151,33 @@ class MainViewModel() : ViewModel() {
             }
           }
 
-        val failures = mutableListOf<Pair<String, Exception>>()
-        for ((name, sync) in syncTasks) {
+        val semaphore = Semaphore(MAX_CONCURRENT_CLOUD_SYNCS)
+        val failures =
           try {
-            sync()
-          } catch (e: CancellationException) {
-            throw e
-          } catch (e: Exception) {
-            failures += name to e
+            withTimeout(OVERALL_SYNC_TIMEOUT_MS) {
+              coroutineScope {
+                syncTasks
+                  .map { (name, sync) ->
+                    async {
+                      semaphore.withPermit {
+                        try {
+                          sync()
+                          null
+                        } catch (e: CancellationException) {
+                          throw e
+                        } catch (e: Exception) {
+                          name to e
+                        }
+                      }
+                    }
+                  }
+                  .awaitAll()
+                  .filterNotNull()
+              }
+            }
+          } catch (e: TimeoutCancellationException) {
+            listOf("Cloud Rules" to IOException("Cloud rules sync timed out", e))
           }
-        }
 
         if (failures.isNotEmpty()) {
           _cloudRulesSyncFailed.value = true
@@ -224,5 +248,10 @@ class MainViewModel() : ViewModel() {
         }
       context.startActivity(intent)
     }
+  }
+
+  companion object {
+    private const val MAX_CONCURRENT_CLOUD_SYNCS = 3
+    private const val OVERALL_SYNC_TIMEOUT_MS = 45_000L
   }
 }

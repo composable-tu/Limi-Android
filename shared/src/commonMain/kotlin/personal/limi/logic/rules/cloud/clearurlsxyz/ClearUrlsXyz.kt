@@ -14,7 +14,7 @@ object ClearUrlsRuleKeys {
 
 private const val MAX_CLEANING_ITERATIONS = 20
 private const val MAX_DECODE_PASSES = 10
-private val BLOCKED_REDIRECT_SCHEMES = setOf("javascript", "data", "vbscript", "file")
+private val ALLOWED_REDIRECT_SCHEMES = setOf("http", "https")
 private val clearUrlsCache = RuleDecodeCache(ClearUrlsCatalog(), ::parseClearUrls)
 
 @Serializable
@@ -52,7 +52,8 @@ fun processClearUrls(url: Url, catalog: ClearUrlsCatalog): Url {
   var iterations = 0
   while (iterations < MAX_CLEANING_ITERATIONS) {
     val cleaned = cleanOnce(current, providers)
-    if (cleaned == current || !visited.add(cleaned)) break
+    if (cleaned == current) break
+    if (!visited.add(cleaned)) return url
     current = cleaned
     iterations++
   }
@@ -147,12 +148,10 @@ private fun isAcceptableRedirectUrl(candidate: String): Boolean {
   if (candidate.isBlank() || candidate.any { it.code < 0x20 || it.code == 0x7F }) return false
   val parsed = runCatching { Url(candidate) }.getOrNull() ?: return false
   val scheme = parsed.protocol.name.lowercase()
-  if (scheme in BLOCKED_REDIRECT_SCHEMES) return false
-  if (scheme == "http" || scheme == "https") {
-    val host = parsed.host.lowercase()
-    if (host.isEmpty()) return false
-    if (host == "localhost" && !candidate.lowercase().contains("localhost")) return false
-  }
+  if (scheme !in ALLOWED_REDIRECT_SCHEMES) return false
+  val host = parsed.host.lowercase()
+  if (host.isEmpty()) return false
+  if (host == "localhost" && !candidate.lowercase().contains("localhost")) return false
   return true
 }
 

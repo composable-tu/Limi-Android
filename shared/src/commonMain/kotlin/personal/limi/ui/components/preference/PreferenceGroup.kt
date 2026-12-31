@@ -72,7 +72,12 @@ class PreferenceLazyScope {
   internal val items = mutableListOf<Entry>()
 
   /** 添加一个分组项，[content] 的 shape 参数由分组位置自动计算。 */
-  fun item(key: Any? = null, content: @Composable LazyItemScope.(Shape) -> Unit) {
+  fun item(content: @Composable LazyItemScope.(Shape) -> Unit) {
+    item(key = null, content = content)
+  }
+
+  /** 添加一个带稳定 [key] 的分组项，[content] 的 shape 参数由分组位置自动计算。 */
+  fun item(key: Any?, content: @Composable LazyItemScope.(Shape) -> Unit) {
     items.add(Entry(key = key, content = content))
   }
 }
@@ -86,7 +91,15 @@ class PreferenceLazyScope {
  */
 fun LazyListScope.preferenceLazyGroup(
   title: String? = null,
-  groupKey: Any? = null,
+  content: PreferenceLazyScope.() -> Unit,
+) {
+  preferenceLazyGroup(title = title, groupKey = null, content = content)
+}
+
+/** 在 [LazyListScope] 上渲染一个带稳定 [groupKey] 的 M3 Expressive 风格分组。 */
+fun LazyListScope.preferenceLazyGroup(
+  title: String? = null,
+  groupKey: Any?,
   content: PreferenceLazyScope.() -> Unit,
 ) {
   val scope = PreferenceLazyScope().apply(content)

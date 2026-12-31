@@ -176,7 +176,7 @@ class ClearUrlsTest {
   }
 
   @Test
-  fun redirectionPreservesMailtoScheme() {
+  fun redirectionRejectsNonWebMailtoScheme() {
     val catalog =
       ClearUrlsCatalog(
         providers =
@@ -189,7 +189,10 @@ class ClearUrlsTest {
           ),
       )
     val url = Url("https://r.com?to=mailto%3Auser%40example.com")
-    assertEquals("mailto:user@example.com", processClearUrls(url, catalog).toString())
+    assertEquals(
+      "https://r.com?to=mailto%3Auser%40example.com",
+      processClearUrls(url, catalog).toString(),
+    )
   }
 
   @Test
@@ -391,5 +394,44 @@ class ClearUrlsTest {
       processClearUrls(Url("https://redir.example?to=javascript%3Aalert%281%29"), catalog)
         .toString(),
     )
+    assertEquals(
+      "https://redir.example?to=intent%3A%2F%2Fscan%2F%23Intent%3Bscheme%3Dzxing%3Bend",
+      processClearUrls(
+          Url("https://redir.example?to=intent%3A%2F%2Fscan%2F%23Intent%3Bscheme%3Dzxing%3Bend"),
+          catalog,
+        )
+        .toString(),
+    )
+    assertEquals(
+      "https://redir.example?to=tel%3A%2B1234567890",
+      processClearUrls(Url("https://redir.example?to=tel%3A%2B1234567890"), catalog).toString(),
+    )
+  }
+
+  @Test
+  fun redirectCycleFallsBackToOriginalInput() {
+    val catalog =
+      ClearUrlsCatalog(
+        providers =
+          mapOf(
+            "entry" to
+              ClearUrlsProvider(
+                urlPattern = "^https?://entry\\.cycle/",
+                redirections = listOf("^https?://entry\\.cycle/\\?to=([^&]+)"),
+              ),
+            "httpsToHttp" to
+              ClearUrlsProvider(
+                urlPattern = "^https://a\\.cycle/",
+                redirections = listOf("^https://(a\\.cycle/loop)$"),
+              ),
+            "httpToHttps" to
+              ClearUrlsProvider(
+                urlPattern = "^http://a\\.cycle/",
+                redirections = listOf("^http:(//a\\.cycle/loop)$"),
+              ),
+          ),
+      )
+    val input = Url("https://entry.cycle/?to=https%3A%2F%2Fa.cycle%2Floop")
+    assertEquals(input.toString(), processClearUrls(input, catalog).toString())
   }
 }

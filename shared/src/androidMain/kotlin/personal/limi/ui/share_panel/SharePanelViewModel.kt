@@ -10,11 +10,13 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import limi.shared.generated.resources.Res
 import limi.shared.generated.resources.no_links_found
 import limi.shared.generated.resources.no_qr_code_found
@@ -57,6 +59,8 @@ class SharePanelViewModel : ViewModel() {
   var isEditing by mutableStateOf(false)
 
   private val dao: LimiHistoryDao = DatabaseHolder.database.getLimiHistoryDao()
+  private var processJob: Job? = null
+  private var processGeneration: Long = 0L
 
   /**
    * 初始化并开始处理文本
@@ -64,6 +68,9 @@ class SharePanelViewModel : ViewModel() {
    * @param text 要处理的文本
    */
   fun initializeWithText(text: String? = null, isEditingMode: Boolean = false) {
+    processJob?.cancel()
+    processJob = null
+    processGeneration++
     isProcessing = false
     isEmpty = false
     isNotHasUrls = false
@@ -81,25 +88,31 @@ class SharePanelViewModel : ViewModel() {
    * @param imageUri 图片 URI
    */
   fun initializeWithImage(context: Context, imageUri: Uri) {
+    processJob?.cancel()
+    processJob = null
+    val generation = ++processGeneration
     isProcessing = true
     isEmpty = false
     isNotHasUrls = false
     isError = false
     isEditing = false
 
-    viewModelScope.launch(Dispatchers.IO) {
+    processJob = viewModelScope.launch {
       try {
-        val qrCodeResults = scanQRCodeFromImageUri(context, imageUri)
+        val qrCodeResults =
+          withContext(Dispatchers.IO) { scanQRCodeFromImageUri(context, imageUri) }
         val resultText =
           if (qrCodeResults.isNotEmpty()) qrCodeResults.joinToString("\n")
           else getString(Res.string.no_qr_code_found)
 
-        launch(Dispatchers.Main) {
-          originalText = resultText
-          processText(resultText)
-        }
+        if (generation != processGeneration) return@launch
+        originalText = resultText
+        processJob = null
+        processText(resultText)
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
-        launch(Dispatchers.Main) {
+        if (generation == processGeneration) {
           isProcessing = false
           isError = true
           processedText = getString(Res.string.processing_error, e.message ?: "")
@@ -129,9 +142,18 @@ class SharePanelViewModel : ViewModel() {
   }
 
   private fun processText(text: String?) {
-    if (text.isNullOrBlank()) {
+    processJob?.cancel()
+    processJob = null
+    val generation = ++processGeneration
+    val inputText = text
+
+    if (inputText.isNullOrBlank()) {
+      isProcessing = false
       processedText = ""
+      processedUrlList = emptyList()
       isEmpty = true
+      isError = false
+      isNotHasUrls = false
       return
     }
 
@@ -144,57 +166,60 @@ class SharePanelViewModel : ViewModel() {
 
     val exceptionHandler = CoroutineExceptionHandler { _, e ->
       viewModelScope.launch(Dispatchers.Main) {
+        if (generation != processGeneration) return@launch
         isProcessing = false
         isError = true
         processedText = getString(Res.string.processing_error, e.message ?: "")
       }
     }
 
-    viewModelScope.launch(exceptionHandler) {
-      try {
-        val urls = extractUrlList(text)
-        if (urls.isEmpty()) {
-          processedText = getString(Res.string.no_links_found)
-          isNotHasUrls = true
-        } else {
-          val semaphore = Semaphore(5)
+    processJob =
+      viewModelScope.launch(exceptionHandler) {
+        try {
+          val urls = extractUrlList(inputText)
+          if (generation != processGeneration) return@launch
+          if (urls.isEmpty()) {
+            processedText = getString(Res.string.no_links_found)
+            isNotHasUrls = true
+          } else {
+            val semaphore = Semaphore(5)
 
-          val tasks = urls.map { url ->
-            async(Dispatchers.IO) {
-              semaphore.withPermit {
-                val processedResult = processUrl(url)
-                url to processedResult
+            val tasks = urls.map { url ->
+              async(Dispatchers.IO) {
+                semaphore.withPermit {
+                  val processedResult = processUrl(url)
+                  url to processedResult
+                }
               }
             }
+
+            val processedUrls = awaitAll(*tasks.toTypedArray()).toMap()
+            if (generation != processGeneration) return@launch
+
+            val resultText = replaceExtractedUrls(inputText, processedUrls)
+            processedText = resultText
+            processedUrlList = processedUrls.values.toList()
+            val isIncognitoModeEnabled =
+              DataStorePreferences.getBoolean(SettingIds.INCOGNITO_MODE, false)
+            if (generation != processGeneration) return@launch
+            if (!isIncognitoModeEnabled && resultText.isNotBlank()) {
+              saveToHistory(inputText, resultText)
+            }
           }
-
-          val processedUrls = awaitAll(*tasks.toTypedArray()).toMap()
-
-          processedText = replaceExtractedUrls(text, processedUrls)
-          processedUrlList = processedUrls.values.toList()
-          val isIncognitoModeEnabled =
-            DataStorePreferences.getBoolean(SettingIds.INCOGNITO_MODE, false)
-          if (
-            !isIncognitoModeEnabled &&
-              !originalText.isNullOrBlank() &&
-              !processedText.isNullOrBlank()
-          )
-            saveToHistory(
-              originalText!!,
-              processedText!!,
-            )
+        } catch (e: CancellationException) {
+          // 协程被取消时（例如用户退出屏幕或发起新编辑），直接传播取消，不写入错误状态。
+          throw e
+        } catch (e: Exception) {
+          if (generation == processGeneration) {
+            processedText = getString(Res.string.processing_error, e.message ?: "")
+            isError = true
+          }
+        } finally {
+          if (generation == processGeneration) {
+            isProcessing = false
+          }
         }
-      } catch (e: CancellationException) {
-        // 协程被取消时（例如用户退出屏幕），通常不需要特殊处理，但可以记录。
-        // 捕获 CancellationException 是为了避免它被下面的 Exception 捕获，并在 isError 状态中设置不正确的值。
-        throw e
-      } catch (e: Exception) {
-        processedText = getString(Res.string.processing_error, e.message ?: "")
-        isError = true
-      } finally {
-        isProcessing = false
       }
-    }
   }
 
   private fun saveToHistory(originUrl: String, processedUrl: String) {

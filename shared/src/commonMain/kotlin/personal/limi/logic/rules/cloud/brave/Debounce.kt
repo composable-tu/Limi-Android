@@ -48,7 +48,7 @@ fun processDebounce(url: Url, rules: List<DebounceRule>): Url? {
   repeat(MAX_DEBOUNCE_HOPS) {
     val next = applyDebounceOnce(current, rules) ?: return if (debounced) current else null
     val nextStr = next.toString()
-    if (!visited.add(nextStr)) return if (debounced) current else null
+    if (!visited.add(nextStr)) return null
     current = next
     debounced = true
   }

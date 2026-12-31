@@ -194,6 +194,33 @@ class DebounceTest {
         "https://loop.example/?to=https%3A%2F%2Floop.example%2F%3Fto%3Dhttps%253A%252F%252Floop.example%252F",
       )
     assertTrue(processDebounce(selfLoop, rules)?.host == "loop.example")
+
+    val cycleRules =
+      listOf(
+        DebounceRule(
+          include = listOf("*://entry.example/*"),
+          action = "redirect",
+          param = "to",
+        ),
+        DebounceRule(
+          include = listOf("*://loop-a.example/*"),
+          action = "regex-path-template",
+          param = "/(.*)",
+          redirect_url_template = "https://loop-b.example/$1",
+        ),
+        DebounceRule(
+          include = listOf("*://loop-b.example/*"),
+          action = "regex-path-template",
+          param = "/(.*)",
+          redirect_url_template = "https://loop-a.example/$1",
+        ),
+      )
+    assertNull(
+      processDebounce(
+        Url("https://entry.example/?to=https%3A%2F%2Floop-a.example%2Fitem"),
+        cycleRules,
+      ),
+    )
   }
 
   @Test

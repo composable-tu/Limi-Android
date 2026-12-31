@@ -13,6 +13,7 @@ import dev.tear.host.g
 import dev.tear.host.json.JsonArray
 import dev.tear.host.json.JsonValue
 import dev.tear.host.json.asBool
+import dev.tear.host.json.asInt
 import dev.tear.host.json.asObject
 import dev.tear.host.json.asString
 import dev.tear.host.json.jsonArr
@@ -162,6 +163,7 @@ class LimiExtractRedirectHostApp(private val plantedBug: String?) : TearHostApp 
           "resolved" to jsonStr(resolved.toString()),
           "resolvedScheme" to jsonStr(resolved.protocol.name),
           "resolvedHost" to jsonStr(resolved.host),
+          "resolvedPort" to jsonInt(resolved.port),
         )
       }
 
@@ -349,11 +351,18 @@ class LimiExtractRedirectTearTest : TearTest<ExtractRedirectState> {
 
       "clearUrlsHostPortRedirect" -> {
         val target = obj["target"]?.asString ?: ""
-        val expectedHost = target.substringBefore(':')
+        val authority = target.substringBefore('/')
+        val expectedHost = authority.substringBefore(':')
+        val expectedPort = authority.substringAfter(':').toInt()
+        val expectedUrl = "http://$target"
+        val resolved = obj["resolved"]?.asString ?: ""
         val resolvedScheme = obj["resolvedScheme"]?.asString ?: ""
         val resolvedHost = obj["resolvedHost"]?.asString ?: ""
+        val resolvedPort = obj["resolvedPort"]?.asInt ?: -1
         expect(resolvedScheme, "clearurls-hostport-http-scheme").toEqual(jsonStr("http"))
         expect(resolvedHost, "clearurls-hostport-host").toEqual(jsonStr(expectedHost))
+        expect(resolvedPort, "clearurls-hostport-port").toEqual(jsonInt(expectedPort))
+        expect(resolved, "clearurls-hostport-full-url").toEqual(jsonStr(expectedUrl))
       }
 
       "resolveRedirectStep" -> {

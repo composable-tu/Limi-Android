@@ -26,7 +26,7 @@ internal class RuleDecodeCache<T>(
     if (raw.isBlank()) return empty
     val snapshot = cached
     if (snapshot != null && snapshot.first == raw) return snapshot.second
-    val parsed = runCatching { parse(raw) }.getOrNull() ?: return empty
+    val parsed = runCatching { parse(raw) }.getOrElse { empty }
     cached = raw to parsed
     return parsed
   }

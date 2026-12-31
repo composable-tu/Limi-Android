@@ -136,14 +136,21 @@ class LimiCloudAdaptersHostApp(private val plantedBug: String?) : TearHostApp {
               param = "url",
             ),
             DebounceRule(
-              include = listOf("*://loop-a.example/*"),
+              include = listOf("*://entry.example/*"),
               action = "redirect",
               param = "to",
             ),
             DebounceRule(
+              include = listOf("*://loop-a.example/*"),
+              action = "regex-path-template",
+              param = "/(.*)",
+              redirect_url_template = "https://loop-b.example/$1",
+            ),
+            DebounceRule(
               include = listOf("*://loop-b.example/*"),
-              action = "redirect",
-              param = "to",
+              action = "regex-path-template",
+              param = "/(.*)",
+              redirect_url_template = "https://loop-a.example/$1",
             ),
           )
         val (input, result) =
@@ -155,9 +162,10 @@ class LimiCloudAdaptersHostApp(private val plantedBug: String?) : TearHostApp {
               url to processDebounce(url, rules)
             }
             "cycle" -> {
-              val targetB =
-                "https://loop-b.example/?to=${"https://loop-a.example/?to=https%3A%2F%2Floop-b.example%2F".encodeURLParameter()}"
-              val url = Url("https://loop-a.example/?to=${targetB.encodeURLParameter()}")
+              val url =
+                Url(
+                  "https://entry.example/?to=${"https://loop-a.example/item".encodeURLParameter()}",
+                )
               url to processDebounce(url, rules)
             }
             "unsafeScheme" -> {
@@ -210,15 +218,20 @@ class LimiCloudAdaptersHostApp(private val plantedBug: String?) : TearHostApp {
                     urlPattern = "^https?://redir\\.example",
                     redirections = listOf("^https?://redir\\.example\\?to=([^&]+)"),
                   ),
-                "cycleA" to
+                "entryCycle" to
                   ClearUrlsProvider(
-                    urlPattern = "^https?://a\\.cycle",
-                    redirections = listOf("^https?://a\\.cycle\\?to=([^&]+)"),
+                    urlPattern = "^https?://entry\\.cycle/",
+                    redirections = listOf("^https?://entry\\.cycle/\\?to=([^&]+)"),
                   ),
-                "cycleB" to
+                "cycleHttpsToHttp" to
                   ClearUrlsProvider(
-                    urlPattern = "^https?://b\\.cycle",
-                    redirections = listOf("^https?://b\\.cycle\\?to=([^&]+)"),
+                    urlPattern = "^https://a\\.cycle/",
+                    redirections = listOf("^https://(a\\.cycle/loop)$"),
+                  ),
+                "cycleHttpToHttps" to
+                  ClearUrlsProvider(
+                    urlPattern = "^http://a\\.cycle/",
+                    redirections = listOf("^http:(//a\\.cycle/loop)$"),
                   ),
               ),
           )
@@ -226,12 +239,11 @@ class LimiCloudAdaptersHostApp(private val plantedBug: String?) : TearHostApp {
           when (mode) {
             "unsafeScheme" ->
               Url("https://redir.example?to=${"javascript:alert(1)".encodeURLParameter()}")
-            "cycle" -> {
-              val back = "https://a.cycle?to=https%3A%2F%2Fb.cycle"
+            "nonWebScheme" ->
               Url(
-                "https://a.cycle?to=${"https://b.cycle?to=${back.encodeURLParameter()}".encodeURLParameter()}",
+                "https://redir.example?to=${"intent://scan/#Intent;scheme=zxing;end".encodeURLParameter()}",
               )
-            }
+            "cycle" -> Url("https://entry.cycle/?to=${"https://a.cycle/loop".encodeURLParameter()}")
             else -> Url("https://example.com/page?yclid=1&keep=1")
           }
         val result =
@@ -244,6 +256,7 @@ class LimiCloudAdaptersHostApp(private val plantedBug: String?) : TearHostApp {
           "kind" to jsonStr("clearUrlsHardening"),
           "mode" to jsonStr(mode),
           "corruptedEmpty" to jsonBool(corrupted.providers.isEmpty()),
+          "input" to jsonStr(input.toString()),
           "result" to jsonStr(result.toString()),
           "resultScheme" to jsonStr(result.protocol.name),
           "hasKeep" to jsonBool(result.parameters["keep"] == "1"),
@@ -293,7 +306,13 @@ private fun debounceHardeningGen() =
 private fun clearUrlsHardeningGen() =
   g.objectOf(
     "kind" to g.constant("clearUrlsHardening"),
-    "mode" to g.element(jsonStr("blankPatterns"), jsonStr("unsafeScheme"), jsonStr("cycle")),
+    "mode" to
+      g.element(
+        jsonStr("blankPatterns"),
+        jsonStr("unsafeScheme"),
+        jsonStr("nonWebScheme"),
+        jsonStr("cycle"),
+      ),
   )
 
 /** Anomaly Tear model test verifying robustness of all four cloud rule-source adapters. */
@@ -388,9 +407,9 @@ class LimiCloudAdaptersTearTest : TearTest<CloudAdaptersState> {
           }
           "cycle" -> {
             assertCond(
-              resultScheme == "https",
-              "debounce-cycle-terminates-safely",
-              "cycle produced invalid result '$result'",
+              result.isEmpty() && resultHost != "loop-a.example" && resultHost != "loop-b.example",
+              "debounce-cycle-falls-back-safely",
+              "cycle must fall back to null rather than returning loop target '$result'",
             )
           }
         }
@@ -399,6 +418,7 @@ class LimiCloudAdaptersTearTest : TearTest<CloudAdaptersState> {
       "clearUrlsHardening" -> {
         w.state.clearUrlsChecked = true
         val mode = obj["mode"]?.asString ?: ""
+        val input = obj["input"]?.asString ?: ""
         val result = obj["result"]?.asString ?: ""
         val resultScheme = obj["resultScheme"]?.asString ?: ""
         expect(obj["corruptedEmpty"]?.asBool == true, "clearurls-corrupted-cache-safe")
@@ -412,16 +432,25 @@ class LimiCloudAdaptersTearTest : TearTest<CloudAdaptersState> {
           }
           "unsafeScheme" -> {
             assertCond(
-              resultScheme != "javascript",
+              result == input && resultScheme != "javascript",
               "clearurls-rejects-unsafe-scheme",
               "ClearURLs must reject javascript: redirect, got '$result'",
             )
           }
+          "nonWebScheme" -> {
+            assertCond(
+              result == input && resultScheme in setOf("http", "https"),
+              "clearurls-rejects-non-web-scheme",
+              "ClearURLs must reject non-web intent: redirect, got '$result'",
+            )
+          }
           "cycle" -> {
             assertCond(
-              resultScheme == "https",
-              "clearurls-cycle-terminates-safely",
-              "ClearURLs cycle produced invalid result '$result'",
+              result == input &&
+                result != "https://a.cycle/loop" &&
+                result != "http://a.cycle/loop",
+              "clearurls-cycle-falls-back-to-input",
+              "ClearURLs cycle must fall back to original input '$input', got '$result'",
             )
           }
         }

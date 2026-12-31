@@ -44,7 +44,26 @@ fun PreferenceLazyScope.navigation(
   icon: ImageVector? = null,
   valueText: String? = null,
   showArrow: Boolean = true,
-  key: Any? = null,
+  onClick: () -> Unit,
+) {
+  navigation(
+    title = title,
+    summary = summary,
+    icon = icon,
+    valueText = valueText,
+    showArrow = showArrow,
+    key = null,
+    onClick = onClick,
+  )
+}
+
+fun PreferenceLazyScope.navigation(
+  title: String,
+  summary: String? = null,
+  icon: ImageVector? = null,
+  valueText: String? = null,
+  showArrow: Boolean = true,
+  key: Any?,
   onClick: () -> Unit,
 ) {
   item(key = key) { shape ->
