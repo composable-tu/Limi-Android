@@ -74,7 +74,7 @@ object ClearUrlsIrAdapter {
                     pattern = pattern,
                     recursivePercentDecode = true,
                   ),
-                allowedSchemes = emptySet(),
+                allowedSchemes = setOf("http", "https"),
               ),
             sourceMask = source.mask,
             provenances = provenance,

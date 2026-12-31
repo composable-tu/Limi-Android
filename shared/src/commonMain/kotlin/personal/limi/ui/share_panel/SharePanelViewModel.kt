@@ -94,27 +94,26 @@ class SharePanelViewModel : ViewModel() {
     isError = false
     isEditing = false
 
-    processJob =
-      viewModelScope.launch {
-        try {
-          val qrCodeResults = withContext(ioDispatcher) { scanImage() }
-          val resultText =
-            if (qrCodeResults.isNotEmpty()) qrCodeResults.joinToString("\n")
-            else getString(Res.string.no_qr_code_found)
-          if (generation != processGeneration) return@launch
-          originalText = resultText
-          processJob = null
-          processText(resultText)
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          if (generation == processGeneration) {
-            isProcessing = false
-            isError = true
-            processedText = getString(Res.string.processing_error, e.message ?: "")
-          }
+    processJob = viewModelScope.launch {
+      try {
+        val qrCodeResults = withContext(ioDispatcher) { scanImage() }
+        val resultText =
+          if (qrCodeResults.isNotEmpty()) qrCodeResults.joinToString("\n")
+          else getString(Res.string.no_qr_code_found)
+        if (generation != processGeneration) return@launch
+        originalText = resultText
+        processJob = null
+        processText(resultText)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        if (generation == processGeneration) {
+          isProcessing = false
+          isError = true
+          processedText = getString(Res.string.processing_error, e.message ?: "")
         }
       }
+    }
   }
 
   /** 更新原始文本并处理 */

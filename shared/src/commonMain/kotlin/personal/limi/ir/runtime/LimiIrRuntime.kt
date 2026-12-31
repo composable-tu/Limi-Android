@@ -248,7 +248,7 @@ class LimiIrRuntime(val bundle: IrBundle) {
           traces,
         ) ?: return current
       val nextString = next.toString()
-      if (!visited.add(nextString)) return current
+      if (!visited.add(nextString)) return initial
       current = next
     }
     return current
@@ -291,7 +291,7 @@ class LimiIrRuntime(val bundle: IrBundle) {
           )
           ?: return current
       val nextString = next.toString()
-      if (!visited.add(nextString)) return current
+      if (!visited.add(nextString)) return initial
       current = next
     }
     return current
@@ -935,7 +935,8 @@ class LimiIrRuntime(val bundle: IrBundle) {
     if (trimmed.isEmpty() || trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
     val resolved = runCatching { resolveRedirect(current, trimmed) }.getOrNull() ?: return null
     val scheme = resolved.protocol.name.lowercase()
-    if (scheme in BLOCKED_SCHEMES || (allowedSchemes.isNotEmpty() && scheme !in allowedSchemes)) {
+    val effectiveAllowed = allowedSchemes.ifEmpty { DEFAULT_ALLOWED_SCHEMES }
+    if (scheme !in effectiveAllowed) {
       return null
     }
     if (scheme == "http" || scheme == "https") {
@@ -961,8 +962,8 @@ class LimiIrRuntime(val bundle: IrBundle) {
       }
     val parsed = runCatching { Url(withScheme) }.getOrNull() ?: return null
     val scheme = parsed.protocol.name.lowercase()
-    if (scheme in BLOCKED_SCHEMES) return null
-    if (allowedSchemes.isNotEmpty() && scheme !in allowedSchemes) return null
+    val effectiveAllowed = allowedSchemes.ifEmpty { DEFAULT_ALLOWED_SCHEMES }
+    if (scheme !in effectiveAllowed) return null
     if (scheme == "http" || scheme == "https") {
       val host = parsed.host.lowercase()
       if (host.isEmpty()) return null
@@ -1328,7 +1329,7 @@ class LimiIrRuntime(val bundle: IrBundle) {
   companion object {
     private const val MAX_REDIRECT_HOPS = 8
     private const val MAX_DECODE_PASSES = 10
-    private val BLOCKED_SCHEMES = setOf("javascript", "data", "vbscript", "file")
+    private val DEFAULT_ALLOWED_SCHEMES = setOf("http", "https")
 
     internal const val TEMPLATE_PLACEHOLDER_PATTERN = "\\$(\\d+)"
     internal const val CLEARURLS_HOST_STEM_PATTERN =
