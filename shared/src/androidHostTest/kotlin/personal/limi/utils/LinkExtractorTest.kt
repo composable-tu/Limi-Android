@@ -96,4 +96,76 @@ class LinkExtractorTest {
     val result = extractUrlList(text)
     assertTrue(result.isEmpty())
   }
+
+  @Test
+  fun testExtractUrlWithTrailingDotOnPathAndQuery() {
+    val text =
+      "See https://example.com/video/BV1xx411c7mD. and https://example.com?utm_source=x&p=1."
+    val result = extractUrlList(text)
+    assertEquals(
+      listOf("https://example.com/video/BV1xx411c7mD", "https://example.com?utm_source=x&p=1"),
+      result,
+    )
+  }
+
+  @Test
+  fun testExtractUrlWithEllipsisColonAndEmptyQuestionMark() {
+    val text =
+      "Check https://example.com/a... or https://example.com/b: or did you see https://example.com/c?"
+    val result = extractUrlList(text)
+    assertEquals(
+      listOf("https://example.com/a", "https://example.com/b", "https://example.com/c"),
+      result,
+    )
+  }
+
+  @Test
+  fun testExtractUrlPreservesQuestionMarkInsideQueryValueAndFileExtension() {
+    val text = "Open https://example.com/docs/index.html. and https://example.com/ask?q=why?"
+    val result = extractUrlList(text)
+    assertEquals(
+      listOf("https://example.com/docs/index.html", "https://example.com/ask?q=why?"),
+      result,
+    )
+  }
+
+  @Test
+  fun testExtractDuplicateUrlWithTrailingDotDeduplicates() {
+    val text =
+      "查看链接 (https://example.com/video/BV1xx411c7mD) 以及重复链接 https://example.com/video/BV1xx411c7mD."
+    val result = extractUrlList(text)
+    assertEquals(listOf("https://example.com/video/BV1xx411c7mD"), result)
+  }
+
+  @Test
+  fun testReplaceExtractedUrlsAvoidsPrefixCollisionAndPreservesPunctuation() {
+    val shortUrl = "https://example.com/a?utm_source=1"
+    val longUrl = "https://example.com/a?utm_source=1&keep=2"
+    val text = "先看 $shortUrl 再看 $longUrl."
+    val replaced =
+      replaceExtractedUrls(
+        text,
+        linkedMapOf(
+          shortUrl to "https://example.com/a",
+          longUrl to "https://example.com/a?keep=2",
+        ),
+      )
+    assertEquals("先看 https://example.com/a 再看 https://example.com/a?keep=2.", replaced)
+  }
+
+  @Test
+  fun testReplaceExtractedUrlsAvoidsCascadingDoubleReplacement() {
+    val first = "https://example.com/a?utm_source=1"
+    val second = "https://example.com/a"
+    val text = "A: $first B: $second"
+    val replaced =
+      replaceExtractedUrls(
+        text,
+        linkedMapOf(
+          first to second,
+          second to "https://example.com/b",
+        ),
+      )
+    assertEquals("A: https://example.com/a B: https://example.com/b", replaced)
+  }
 }

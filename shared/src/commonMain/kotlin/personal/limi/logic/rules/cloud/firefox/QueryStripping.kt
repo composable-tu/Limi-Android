@@ -17,6 +17,7 @@ data class QueryStrippingRecord(
   val stripList: List<String> = emptyList(),
   val allowList: List<String> = emptyList(),
   val last_modified: Long = 0L,
+  val deleted: Boolean = false,
 )
 
 @Serializable data class QueryStrippingResponse(val data: List<QueryStrippingRecord> = emptyList())
@@ -29,20 +30,44 @@ data class QueryStrippingData(
 
 fun parseQueryStrippingRecords(body: String): QueryStrippingData {
   val response = cloudRulesJson.decodeFromString<QueryStrippingResponse>(body)
+  val activeRecords = response.data.filterNot { it.deleted }
   return QueryStrippingData(
-    stripList = response.data.flatMap { it.stripList }.map { it.lowercase() }.toSet(),
-    allowList = response.data.flatMap { it.allowList }.map { it.lowercase() }.toSet(),
+    stripList =
+      activeRecords
+        .flatMap { it.stripList }
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet(),
+    allowList =
+      activeRecords
+        .flatMap { it.allowList }
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet(),
     lastModified = response.data.maxOfOrNull { it.last_modified } ?: 0L,
   )
 }
 
 fun processQueryStripping(url: Url, stripList: Set<String>, allowList: Set<String>): Url {
-  if (url.host.lowercase() in allowList) return url
+  if (stripList.isEmpty()) return url
+  val host = url.host.lowercase()
+  val isAllowed = allowList.any { rawAllowed ->
+    val allowed = rawAllowed.trim().lowercase()
+    allowed.isNotEmpty() && (host == allowed || host.endsWith(".$allowed"))
+  }
+  if (isAllowed) return url
+
+  val normalizedStripList =
+    stripList.mapNotNull { it.trim().lowercase().takeIf { key -> key.isNotEmpty() } }.toSet()
+  if (normalizedStripList.isEmpty()) return url
+
+  var changed = false
   val filteredParameters = Parameters.build {
     url.parameters.forEach { key, values ->
-      if (key.lowercase() !in stripList) appendAll(key, values)
+      if (key.lowercase() in normalizedStripList) changed = true else appendAll(key, values)
     }
   }
+  if (!changed) return url
 
   return URLBuilder(url)
     .apply {

@@ -22,7 +22,6 @@ import dev.tear.host.json.jsonBool
 import dev.tear.host.json.jsonInt
 import dev.tear.host.json.jsonObj
 import dev.tear.host.json.jsonStr
-import dev.tear.host.knownBug
 import dev.tear.host.wire.TestInfo
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
@@ -44,6 +43,7 @@ import personal.limi.logic.rules.cloud.firefox.processQueryStripping
 import personal.limi.logic.rules.common.processUTMParams
 import personal.limi.logic.rules.common.processUTMParamsEnhanced
 import personal.limi.utils.extractUrlList
+import personal.limi.utils.replaceExtractedUrls
 
 const val LIMI_TEAR_TEST_ID: String = "limi-rule-pipeline"
 const val LIMI_PLANTED_BUG: String = "incognito-leak"
@@ -209,6 +209,7 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
         jsonObj(
           "kind" to jsonStr("cleanUrl"),
           "origin" to jsonStr(inputUrl),
+          "expectedHost" to jsonStr(obj["host"]?.asString ?: "example.com"),
           "cleaned" to jsonStr(cleanedOnce),
           "cleanedTwice" to jsonStr(cleanedTwice),
           "historyCount" to jsonInt(history.size),
@@ -223,13 +224,9 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
           if (duplicate) "查看链接 ($inputUrl) 以及重复链接 $inputUrl$trailingPunctuation"
           else "分享内容：$inputUrl$trailingPunctuation"
         val extracted = extractUrlList(text)
-        var resultText = text
-        val cleanedUrls = mutableListOf<String>()
-        for (url in extracted) {
-          val cleaned = cleanUrlDeterministic(url)
-          resultText = resultText.replace(url, cleaned)
-          cleanedUrls += cleaned
-        }
+        val replacements = extracted.associateWith { cleanUrlDeterministic(it) }
+        val resultText = replaceExtractedUrls(text, replacements)
+        val cleanedUrls = replacements.values.toList()
         if (extracted.isNotEmpty()) {
           recordHistory(text, resultText)
         }
@@ -239,6 +236,7 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
           "extractedCount" to jsonInt(extracted.size),
           "extracted" to jsonArr(extracted.map { jsonStr(it) }),
           "cleanedUrls" to jsonArr(cleanedUrls.map { jsonStr(it) }),
+          "resultText" to jsonStr(resultText),
           "historyCount" to jsonInt(history.size),
         )
       }
@@ -293,17 +291,19 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
     val host = obj["host"]?.asString ?: "example.com"
     val path = obj["path"]?.asString ?: "/page"
     val wrapDebounce = obj["wrapDebounce"]?.asBool ?: false
+    val debounceStyle = obj["debounceStyle"]?.asString ?: "absolute"
     val includeSafe = obj["includeSafe"]?.asBool ?: true
     val includeTracking = obj["includeTracking"]?.asBool ?: true
+    val uppercaseTracking = obj["uppercaseTracking"]?.asBool ?: false
 
     val queryParts = mutableListOf<String>()
     if (includeTracking) {
-      queryParts += "utm_source=share"
-      queryParts += "utm_custom=trace"
-      queryParts += "gclid=g123"
-      queryParts += "fbclid=fb456"
-      queryParts += "yclid=y789"
-      queryParts += "ref=home"
+      queryParts += if (uppercaseTracking) "UTM_SOURCE=share" else "utm_source=share"
+      queryParts += if (uppercaseTracking) "Utm_Custom=trace" else "utm_custom=trace"
+      queryParts += if (uppercaseTracking) "GcLid=g123" else "gclid=g123"
+      queryParts += if (uppercaseTracking) "FBCLID=fb456" else "fbclid=fb456"
+      queryParts += if (uppercaseTracking) "YCLID=y789" else "yclid=y789"
+      queryParts += if (uppercaseTracking) "REF=home" else "ref=home"
       queryParts += "spm_id_from=333.1007"
       queryParts += "p=1"
     }
@@ -318,8 +318,19 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
     val querySuffix = if (queryParts.isEmpty()) "" else "?${queryParts.joinToString("&")}"
     val innerUrl = "$scheme$host$path$querySuffix"
     return if (wrapDebounce) {
-      val targetForParam = ensureUrlScheme(innerUrl).encodeURLParameter()
-      "${scheme}go.skimresources.com/?url=$targetForParam"
+      val rawTarget =
+        when (debounceStyle) {
+          "schemeRelative" -> "//$host$path$querySuffix"
+          "nestedSchemeInQuery" -> {
+            val extra = "next=https://other.example"
+            val q = if (queryParts.isEmpty()) "?$extra" else "$querySuffix&$extra"
+            "$host$path$q"
+          }
+          else -> ensureUrlScheme(innerUrl)
+        }
+      val targetForParam = rawTarget.encodeURLParameter()
+      val debouncePath = if (path.isEmpty()) "" else "/"
+      "${scheme}go.skimresources.com$debouncePath?url=$targetForParam"
     } else {
       innerUrl
     }
@@ -357,10 +368,19 @@ private fun cleanUrlGen() =
         jsonStr("www.amazon.com"),
         jsonStr("googleadservices.com"),
       ),
-    "path" to g.element(jsonStr("/video/BV1xx411c7mD"), jsonStr("/dp/B001"), jsonStr("/article")),
+    "path" to
+      g.element(
+        jsonStr(""),
+        jsonStr("/video/BV1xx411c7mD"),
+        jsonStr("/dp/B001"),
+        jsonStr("/article"),
+      ),
     "wrapDebounce" to g.bool(),
+    "debounceStyle" to
+      g.element(jsonStr("absolute"), jsonStr("schemeRelative"), jsonStr("nestedSchemeInQuery")),
     "includeSafe" to g.bool(),
     "includeTracking" to g.bool(),
+    "uppercaseTracking" to g.bool(),
   )
 
 private fun extractTextGen() =
@@ -473,13 +493,6 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
           (replyObj["cleanedUrls"] as? JsonArray)?.items?.mapNotNull { it.asString } ?: emptyList()
         val beforeCount = w.state.expectedHistoryCount
         val afterCount = replyObj["historyCount"]?.asInt ?: -1
-        val trailingPunctuation = actionObj["trailingPunctuation"]?.asString ?: ""
-
-        // Real bug discovered by Tear: LinkExtractor.removeTrailingDotFromHost only trims a
-        // trailing '.' on the host, leaving sentence-final '.' attached to URLs with a path/query.
-        if (trailingPunctuation == "." && extracted.any { it == "$origin." }) {
-          knownBug("link-extractor-trailing-dot-on-path")
-        }
 
         assertCond(
           extracted.size == extracted.distinct().size,
@@ -493,6 +506,12 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
         )
         expect(extracted.first(), "extracted-matches-origin").toEqual(jsonStr(origin))
         expect(cleanedUrls.size, "cleaned-url-count").toEqual(jsonInt(extracted.size))
+        val resultText = replyObj["resultText"]?.asString ?: ""
+        assertCond(
+          cleanedUrls.all { it in resultText },
+          "replaced-text-contains-cleaned-url",
+          "cleaned URLs $cleanedUrls missing from resultText='$resultText'",
+        )
 
         if (w.state.incognitoMode) {
           assertCond(
@@ -553,11 +572,17 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
 
     // 3. Debounce unwrapping check
     val wrappedInDebounce = actionObj["wrapDebounce"]?.asBool == true
+    val expectedHost = (actionObj["host"]?.asString ?: "example.com").lowercase()
     if (wrappedInDebounce && config.braveDebounce) {
       assertCond(
         host != "go.skimresources.com",
         "debounce-unwrapped",
         "expected debounce to unwrap '$origin', still got '$cleaned'",
+      )
+      assertCond(
+        host == expectedHost,
+        "debounce-target-host-preserved",
+        "expected debounced host '$expectedHost' from '$origin', got host='$host' in '$cleaned'",
       )
     }
 

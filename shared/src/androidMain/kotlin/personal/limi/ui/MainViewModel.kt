@@ -6,12 +6,20 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.CloudRuleRepository
@@ -124,24 +132,61 @@ class MainViewModel() : ViewModel() {
     viewModelScope.launch(Dispatchers.IO) {
       _isSyncingCloudRules.value = true
       try {
-        if (isFirefoxQueryStrippingRuleEnabled.value) {
-          CloudRuleRepository.syncFirefoxQueryStripping()
+        val syncTasks =
+          buildList<Pair<String, suspend () -> Unit>> {
+            if (isFirefoxQueryStrippingRuleEnabled.value) {
+              add("Firefox" to CloudRuleRepository::syncFirefoxQueryStripping)
+            }
+            if (isBraveCleanUrlsRuleEnabled.value) {
+              add("Brave Clean URLs" to CloudRuleRepository::syncCleanUrls)
+            }
+            if (isBraveDebounceRuleEnabled.value) {
+              add("Brave Debounce" to CloudRuleRepository::syncDebounce)
+            }
+            if (isBraveQueryFilterRuleEnabled.value) {
+              add("Brave Query Filter" to CloudRuleRepository::syncQueryFilter)
+            }
+            if (isClearUrlsRuleEnabled.value) {
+              add("ClearURLs" to CloudRuleRepository::syncClearUrls)
+            }
+          }
+
+        val semaphore = Semaphore(MAX_CONCURRENT_CLOUD_SYNCS)
+        val failures =
+          try {
+            withTimeout(OVERALL_SYNC_TIMEOUT_MS) {
+              coroutineScope {
+                syncTasks
+                  .map { (name, sync) ->
+                    async {
+                      semaphore.withPermit {
+                        try {
+                          sync()
+                          null
+                        } catch (e: CancellationException) {
+                          throw e
+                        } catch (e: Exception) {
+                          name to e
+                        }
+                      }
+                    }
+                  }
+                  .awaitAll()
+                  .filterNotNull()
+              }
+            }
+          } catch (e: TimeoutCancellationException) {
+            listOf("Cloud Rules" to IOException("Cloud rules sync timed out", e))
+          }
+
+        if (failures.isNotEmpty()) {
+          _cloudRulesSyncFailed.value = true
+          val nonIoMessages = failures.mapNotNull { (name, err) ->
+            if (err is IOException) null else "$name: ${err.message ?: err::class.simpleName}"
+          }
+          _cloudRulesSyncErrorMessage.value =
+            nonIoMessages.takeIf { it.isNotEmpty() }?.joinToString("\n")
         }
-        if (isBraveCleanUrlsRuleEnabled.value) {
-          CloudRuleRepository.syncCleanUrls()
-        }
-        if (isBraveDebounceRuleEnabled.value) {
-          CloudRuleRepository.syncDebounce()
-        }
-        if (isBraveQueryFilterRuleEnabled.value) {
-          CloudRuleRepository.syncQueryFilter()
-        }
-        if (isClearUrlsRuleEnabled.value) {
-          CloudRuleRepository.syncClearUrls()
-        }
-      } catch (e: Exception) {
-        _cloudRulesSyncFailed.value = true
-        _cloudRulesSyncErrorMessage.value = if (e is IOException) null else e.message
       } finally {
         _isSyncingCloudRules.value = false
       }
@@ -203,5 +248,10 @@ class MainViewModel() : ViewModel() {
         }
       context.startActivity(intent)
     }
+  }
+
+  companion object {
+    private const val MAX_CONCURRENT_CLOUD_SYNCS = 3
+    private const val OVERALL_SYNC_TIMEOUT_MS = 45_000L
   }
 }

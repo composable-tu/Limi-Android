@@ -80,6 +80,8 @@ kotlin {
       implementation(libs.compose.material.symbols)
     }
     androidMain.dependencies {
+      implementation(libs.androidx.activity.compose)
+      implementation(libs.androidx.activity.ktx)
       implementation(libs.compose.uiToolingPreview)
       implementation(libs.compose.uiTooling)
       implementation(libs.androidx.room.sqlite.wrapper)

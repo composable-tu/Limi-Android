@@ -65,7 +65,7 @@ internal fun ensureUrlScheme(urlString: String): String =
 
 /** 保持用户链接原样式：原链接不带协议头时，不输出协议头 */
 internal fun applyOriginalSchemeStyle(result: String, hadScheme: Boolean): String =
-  if (hadScheme) result else result.replaceFirst(SCHEME_PREFIX_REGEX, "")
+  if (hadScheme || !hasUrlScheme(result)) result else result.replaceFirst(SCHEME_PREFIX_REGEX, "")
 
 suspend fun processUrl(urlString: String): String {
 

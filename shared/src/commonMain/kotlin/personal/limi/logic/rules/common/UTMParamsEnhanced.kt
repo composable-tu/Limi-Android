@@ -6,7 +6,9 @@ import io.ktor.http.Url
 
 fun processUTMParamsEnhanced(url: Url): Url {
   val filteredParameters = Parameters.build {
-    url.parameters.forEach { key, values -> if (!key.startsWith("utm_")) appendAll(key, values) }
+    url.parameters.forEach { key, values ->
+      if (!key.startsWith("utm_", ignoreCase = true)) appendAll(key, values)
+    }
   }
 
   return URLBuilder(url)

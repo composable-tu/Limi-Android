@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import personal.limi.logic.rules.common.processUTMParams
+import personal.limi.logic.rules.common.processUTMParamsEnhanced
 
 class UTMParamsTest {
   @Test
@@ -69,5 +70,23 @@ class UTMParamsTest {
     assertFalse(result.parameters.contains("utm_source"))
     assertTrue(result.parameters.contains("param1"))
     assertEquals(2, result.parameters.getAll("param1")?.size)
+  }
+
+  @Test
+  fun removeUTMParametersCaseInsensitively() {
+    val originalUrl =
+      Url("https://example.com/?UTM_SOURCE=google&Utm_Medium=cpc&utm_custom=keep&keep=1")
+    val result = processUTMParams(originalUrl)
+
+    assertEquals("https://example.com/?utm_custom=keep&keep=1", result.toString())
+  }
+
+  @Test
+  fun enhancedRemovesAllUtmPrefixedParametersCaseInsensitively() {
+    val originalUrl =
+      Url("https://example.com/?UTM_SOURCE=google&Utm_Custom=trace&utm_id=42&keep=1")
+    val result = processUTMParamsEnhanced(originalUrl)
+
+    assertEquals("https://example.com/?keep=1", result.toString())
   }
 }

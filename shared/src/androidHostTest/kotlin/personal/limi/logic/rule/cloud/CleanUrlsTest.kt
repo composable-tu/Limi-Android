@@ -2,8 +2,10 @@ package personal.limi.logic.rule.cloud
 
 import io.ktor.http.Url
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
+import personal.limi.logic.rules.cloud.brave.decodeCleanUrlsRules
 import personal.limi.logic.rules.cloud.brave.processCleanUrls
 
 class CleanUrlsTest {
@@ -64,5 +66,16 @@ class CleanUrlsTest {
       )
     val url = Url("https://www.amazon.com/dp/1?ref=abc&gclid=xyz&keep=1")
     assertEquals("https://www.amazon.com/dp/1?keep=1", processCleanUrls(url, rules).toString())
+  }
+
+  @Test
+  fun decodeHandlesCorruptedJsonAndNullOptionalFields() {
+    assertTrue(decodeCleanUrlsRules("{corrupted").isEmpty())
+    val rules =
+      decodeCleanUrlsRules(
+        """[{"include":["*://*.amazon.*/*"],"exclude":null,"params":["ref"," "]}]""",
+      )
+    val url = Url("https://www.amazon.co.jp/dp/1?ref=abc&keep=1")
+    assertEquals("https://www.amazon.co.jp/dp/1?keep=1", processCleanUrls(url, rules).toString())
   }
 }

@@ -2,9 +2,11 @@ package personal.limi.logic.rule.cloud
 
 import io.ktor.http.Url
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsCatalog
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsProvider
+import personal.limi.logic.rules.cloud.clearurlsxyz.decodeClearUrlsRules
 import personal.limi.logic.rules.cloud.clearurlsxyz.parseClearUrls
 import personal.limi.logic.rules.cloud.clearurlsxyz.processClearUrls
 
@@ -174,7 +176,7 @@ class ClearUrlsTest {
   }
 
   @Test
-  fun redirectionPreservesMailtoScheme() {
+  fun redirectionRejectsNonWebMailtoScheme() {
     val catalog =
       ClearUrlsCatalog(
         providers =
@@ -187,7 +189,10 @@ class ClearUrlsTest {
           ),
       )
     val url = Url("https://r.com?to=mailto%3Auser%40example.com")
-    assertEquals("mailto:user@example.com", processClearUrls(url, catalog).toString())
+    assertEquals(
+      "https://r.com?to=mailto%3Auser%40example.com",
+      processClearUrls(url, catalog).toString(),
+    )
   }
 
   @Test
@@ -334,5 +339,99 @@ class ClearUrlsTest {
       )
     val url = Url("https://example.com/?ref=abc&keep=1")
     assertEquals("https://example.com/?keep=1", processClearUrls(url, catalog).toString())
+  }
+
+  @Test
+  fun redirectionToHostPortWithoutSchemeGetsHttpPrefix() {
+    val catalog =
+      ClearUrlsCatalog(
+        providers =
+          mapOf(
+            "r" to
+              ClearUrlsProvider(
+                urlPattern = ".*",
+                redirections = listOf("^https?://r\\.com\\?to=(.*)"),
+              ),
+          ),
+      )
+    assertEquals(
+      "http://localhost:8080/api",
+      processClearUrls(Url("https://r.com?to=localhost:8080/api"), catalog).toString(),
+    )
+    assertEquals(
+      "http://intranet:8080/status",
+      processClearUrls(Url("https://r.com?to=intranet:8080/status"), catalog).toString(),
+    )
+  }
+
+  @Test
+  fun ignoresBlankPatternsUnsafeRedirectsAndCorruptedCache() {
+    assertTrue(decodeClearUrlsRules("{broken").providers.isEmpty())
+    val catalog =
+      ClearUrlsCatalog(
+        providers =
+          mapOf(
+            "blankUrlPattern" to ClearUrlsProvider(urlPattern = "", rules = listOf("keep")),
+            "blankException" to
+              ClearUrlsProvider(
+                urlPattern = "^https?://example\\.com",
+                rules = listOf("yclid"),
+                exceptions = listOf("", "  "),
+              ),
+            "unsafeRedir" to
+              ClearUrlsProvider(
+                urlPattern = "^https?://redir\\.example",
+                redirections = listOf("^https?://redir\\.example\\?to=([^&]+)"),
+              ),
+          ),
+      )
+    assertEquals(
+      "https://example.com/page?keep=1",
+      processClearUrls(Url("https://example.com/page?yclid=1&keep=1"), catalog).toString(),
+    )
+    assertEquals(
+      "https://redir.example?to=javascript%3Aalert%281%29",
+      processClearUrls(Url("https://redir.example?to=javascript%3Aalert%281%29"), catalog)
+        .toString(),
+    )
+    assertEquals(
+      "https://redir.example?to=intent%3A%2F%2Fscan%2F%23Intent%3Bscheme%3Dzxing%3Bend",
+      processClearUrls(
+          Url("https://redir.example?to=intent%3A%2F%2Fscan%2F%23Intent%3Bscheme%3Dzxing%3Bend"),
+          catalog,
+        )
+        .toString(),
+    )
+    assertEquals(
+      "https://redir.example?to=tel%3A%2B1234567890",
+      processClearUrls(Url("https://redir.example?to=tel%3A%2B1234567890"), catalog).toString(),
+    )
+  }
+
+  @Test
+  fun redirectCycleFallsBackToOriginalInput() {
+    val catalog =
+      ClearUrlsCatalog(
+        providers =
+          mapOf(
+            "entry" to
+              ClearUrlsProvider(
+                urlPattern = "^https?://entry\\.cycle/",
+                redirections = listOf("^https?://entry\\.cycle/\\?to=([^&]+)"),
+              ),
+            "httpsToHttp" to
+              ClearUrlsProvider(
+                urlPattern = "^https://a\\.cycle/",
+                redirections = listOf("^https://(a\\.cycle/loop)$"),
+              ),
+            "httpToHttps" to
+              ClearUrlsProvider(
+                urlPattern = "^http://a\\.cycle/",
+                redirections = listOf("^http:(//a\\.cycle/loop)$"),
+              ),
+          ),
+      )
+    val input = Url("https://entry.cycle/?to=https%3A%2F%2Fa.cycle%2Floop")
+    assertEquals(input.toString(), processClearUrls(input, catalog).toString())
   }
 }

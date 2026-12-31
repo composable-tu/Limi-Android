@@ -46,7 +46,27 @@ fun PreferenceLazyScope.navigation(
   showArrow: Boolean = true,
   onClick: () -> Unit,
 ) {
-  item { shape ->
+  navigation(
+    title = title,
+    summary = summary,
+    icon = icon,
+    valueText = valueText,
+    showArrow = showArrow,
+    key = null,
+    onClick = onClick,
+  )
+}
+
+fun PreferenceLazyScope.navigation(
+  title: String,
+  summary: String? = null,
+  icon: ImageVector? = null,
+  valueText: String? = null,
+  showArrow: Boolean = true,
+  key: Any?,
+  onClick: () -> Unit,
+) {
+  item(key = key) { shape ->
     BasePreferenceCell(
       shape = shape,
       title = title,
@@ -84,8 +104,9 @@ fun PreferenceLazyScope.switch(
   summary: String? = null,
   icon: ImageVector? = null,
   enabled: Boolean = true,
+  key: Any? = null,
 ) {
-  item { shape ->
+  item(key = key) { shape ->
     BasePreferenceCell(
       shape = shape,
       title = title,
@@ -112,8 +133,9 @@ fun PreferenceLazyScope.input(
   onValueChange: (String) -> Unit,
   placeholder: String = "Enter text",
   icon: ImageVector? = null,
+  key: Any? = null,
 ) {
-  item { shape ->
+  item(key = key) { shape ->
     val textFieldState = rememberTextFieldState(initialText = value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
 
@@ -182,8 +204,9 @@ fun PreferenceLazyScope.slider(
   onValueChange: (Float) -> Unit,
   valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
   icon: ImageVector? = null,
+  key: Any? = null,
 ) {
-  item { shape ->
+  item(key = key) { shape ->
     val sliderState = rememberSliderState(value = value, trackRange = valueRange)
     LaunchedEffect(value) {
       if (sliderState.value != value) {

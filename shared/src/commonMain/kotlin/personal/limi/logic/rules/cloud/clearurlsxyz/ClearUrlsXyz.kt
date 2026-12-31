@@ -3,6 +3,8 @@ package personal.limi.logic.rules.cloud.clearurlsxyz
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import kotlinx.serialization.Serializable
+import personal.limi.logic.hasUrlScheme
+import personal.limi.logic.rules.cloud.RuleDecodeCache
 import personal.limi.logic.rules.cloud.cloudRulesJson
 
 object ClearUrlsRuleKeys {
@@ -11,6 +13,9 @@ object ClearUrlsRuleKeys {
 }
 
 private const val MAX_CLEANING_ITERATIONS = 20
+private const val MAX_DECODE_PASSES = 10
+private val ALLOWED_REDIRECT_SCHEMES = setOf("http", "https")
+private val clearUrlsCache = RuleDecodeCache(ClearUrlsCatalog(), ::parseClearUrls)
 
 @Serializable
 data class ClearUrlsProvider(
@@ -36,18 +41,19 @@ data class ClearUrlsCatalog(val providers: Map<String, ClearUrlsProvider> = empt
 
 fun parseClearUrls(body: String): ClearUrlsCatalog = cloudRulesJson.decodeFromString(body)
 
-fun decodeClearUrlsRules(raw: String): ClearUrlsCatalog =
-  if (raw.isBlank()) ClearUrlsCatalog() else parseClearUrls(raw)
+fun decodeClearUrlsRules(raw: String): ClearUrlsCatalog = clearUrlsCache.decode(raw)
 
 fun processClearUrls(url: Url, catalog: ClearUrlsCatalog): Url {
   val providers = catalog.providers.values.filterNot { it.completeProvider }
   if (providers.isEmpty()) return url
 
   var current = url.toString()
+  val visited = hashSetOf(current)
   var iterations = 0
   while (iterations < MAX_CLEANING_ITERATIONS) {
     val cleaned = cleanOnce(current, providers)
     if (cleaned == current) break
+    if (!visited.add(cleaned)) return url
     current = cleaned
     iterations++
   }
@@ -77,14 +83,21 @@ private fun providerMatches(provider: ClearUrlsProvider, urlString: String): Boo
 private fun resolveRedirection(provider: ClearUrlsProvider, urlString: String): String? {
   for (regex in provider.compiledRedirections) {
     val target = regex.find(urlString)?.groupValues?.getOrNull(1)
-    if (!target.isNullOrEmpty()) return decodeRedirectUrl(target)
+    if (target.isNullOrBlank()) continue
+    val decoded = decodeRedirectUrl(target)
+    if (isAcceptableRedirectUrl(decoded)) return decoded
   }
   return null
 }
 
 private fun applyRawRules(urlString: String, rawRules: List<Regex>): String {
   var result = urlString
-  for (rule in rawRules) result = runCatching { rule.replace(result, "") }.getOrDefault(result)
+  for (rule in rawRules) {
+    val candidate = runCatching { rule.replace(result, "") }.getOrNull() ?: continue
+    if (candidate != result && runCatching { Url(candidate) }.isSuccess) {
+      result = candidate
+    }
+  }
   return result
 }
 
@@ -119,7 +132,7 @@ private fun removeFields(urlString: String, rules: List<Regex>): String {
 
 private fun decodeRedirectUrl(raw: String): String {
   var result = percentDecode(raw)
-  while (true) {
+  for (pass in 1 until MAX_DECODE_PASSES) {
     val decoded = percentDecode(result)
     if (decoded == result) break
     result = decoded
@@ -128,11 +141,19 @@ private fun decodeRedirectUrl(raw: String): String {
 
   if (result.startsWith("//")) return "https:$result"
 
-  val scheme = SCHEME_REGEX.find(result)?.value?.dropLast(1)
-  return if (scheme != null && '.' !in scheme) result else "http://$result"
+  return if (hasUrlScheme(result)) result else "http://$result"
 }
 
-private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+private fun isAcceptableRedirectUrl(candidate: String): Boolean {
+  if (candidate.isBlank() || candidate.any { it.code < 0x20 || it.code == 0x7F }) return false
+  val parsed = runCatching { Url(candidate) }.getOrNull() ?: return false
+  val scheme = parsed.protocol.name.lowercase()
+  if (scheme !in ALLOWED_REDIRECT_SCHEMES) return false
+  val host = parsed.host.lowercase()
+  if (host.isEmpty()) return false
+  if (host == "localhost" && !candidate.lowercase().contains("localhost")) return false
+  return true
+}
 
 private fun percentDecode(input: String): String {
   val bytes = ArrayList<Byte>(input.length)
@@ -153,7 +174,7 @@ private fun percentDecode(input: String): String {
   return bytes.toByteArray().decodeToString(throwOnInvalidSequence = false)
 }
 
-private fun compileRegex(pattern: String): Regex? = runCatching {
-  Regex(pattern, RegexOption.IGNORE_CASE)
+private fun compileRegex(pattern: String): Regex? {
+  if (pattern.isBlank()) return null
+  return runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
 }
-  .getOrNull()
